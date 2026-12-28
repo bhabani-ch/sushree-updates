@@ -1,7 +1,7 @@
 {
   "name": "sushree-ceramics",
   "productName": "Sushree Ceramics",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Shop billing, stock, GST and attendance software for Sushree Ceramics. Works without internet.",
   "main": "main.js",
   "author": "Sushree Ceramics",

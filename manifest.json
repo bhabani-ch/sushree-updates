@@ -1,6 +1,6 @@
 {
- "version": "2.1.0",
- "notes": "Printer setup, locked data with recovery key, hard drive backup",
+ "version": "2.2.0",
+ "notes": "Accounts like Tally: vouchers, day book, ledgers and dues, part payments, trial balance, P&L and balance sheet, IGST for other states, average cost. Brighter colours.",
  "files": {
   "core.js": {
    "sha": "0211720b90bc15e2095d3c8bd2c243485a9909dee002b446a43e90d5755b9dfe",
@@ -287,7 +287,7 @@
    "size": 1212
   },
   "package.json": {
-   "sha": "4011a2f096f96958d04fb5fa356d998695d8e7b90812ca59eaf937874e96ed8e",
+   "sha": "d58cd03af5093b6e67a8d588f8505c9bf15e71e79114eebdc0b99cf53e10ec7b",
    "size": 287
   },
   "preload.js": {
@@ -295,16 +295,16 @@
    "size": 1972
   },
   "ui/app.js": {
-   "sha": "9bb7a8c636315c6f6db7102fb6c3b2a0141bafa4180a17d8c9a73a4e097d3180",
-   "size": 229750
+   "sha": "25b5a529302d5d441e8586b6c877f3acb8b0894544e06faa75f58676528c067d",
+   "size": 259031
   },
   "ui/index.html": {
    "sha": "5dfc82ed70c149e2c99dd9226e60bddf5599be526b2f584d245476e4b71ec1e6",
    "size": 863
   },
   "ui/styles.css": {
-   "sha": "d77e3cc458aa226b3a2a4d3d7cca1d219e9e8161eb539ac234039f82b69562ed",
-   "size": 20299
+   "sha": "c0a719aa082552904a2ef50f9acb1b36095f0caee4c9952ec53645dae3133244",
+   "size": 23357
   },
   "vault.js": {
    "sha": "4d3e817310f13750686142e4cdf8aaaf26a1c831f88eaf7c4c41e3f02879870c",

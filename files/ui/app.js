@@ -104,7 +104,7 @@ const logo = (sz = 38) => S?.settings?.logo ? `<img src="${S.settings.logo}" alt
 // ---------- data ----------
 let S = null;
 const blank = () => ({
-  ver: 1, items: [], staff: [], sales: [], purchases: [], returns: [], att: [], log: [], expenses: [], closings: [], adjustments: [],
+  ver: 1, items: [], staff: [], sales: [], purchases: [], returns: [], att: [], log: [], expenses: [], closings: [], adjustments: [], vouchers: [],
   seq: { inv: 1, pur: 1, ret: 1 }, cart: [],
   settings: { cats: DEFAULT_CATS.map(c => ({ ...c })), shop: 'Sushree Ceramics', address: '', phone: '', gstin: '', state: 'Odisha', ownerName: 'Owner', ownerPin: '', maxDisc: 5, capital: 0, cash0: 0, openStock: 0, footer: 'Thank you! Goods once sold can be returned within 7 days with the bill.', website: 'sushree.org', instagram: '', facebook: '', whatsapp: '', email: '' }
 });
@@ -121,6 +121,7 @@ function mkBill(kind, lines, extra) {
   const at = extra.at || new Date();
   lines = lines.map(l => { const it = item(l.id); return { ...l, name: it.name, hsn: it.hsn, gst: it.gst, unit: it.unit }; });
   const b = { no, date: dstr(at), time: tstr(at), lines, ...calc(lines), ...extra };
+  if ((kind === 'INV' || kind === 'PUR' || kind === 'RET') && otherState(b.gstin)) b.igst = true; // other state: IGST instead of CGST + SGST
   delete b.at; return b;
 }
 
@@ -225,7 +226,7 @@ function ownerCheck(reason, fn) {
 const NAV = [
   ['Shop floor', [['pos', 'New bill', 'cart', 'all', 'F2'], ['bills', 'Bills', 'receipt', 'all'], ['returns', 'Returns', 'ret', 'all'], ['att', 'Attendance', 'clock', 'all'], ['close', 'Day close', 'wallet', 'all']]],
   ['Owner', [['dash', 'Dashboard', 'home', 'owner'], ['items', 'Items', 'box', 'owner'], ['labels', 'Labels', 'tag', 'owner'], ['quote', 'Budget list', 'bag', 'owner'], ['purchase', 'Purchases', 'truck', 'owner'], ['stock', 'Stock report', 'chart', 'owner'], ['summary', 'Daily summary', 'sun', 'owner']]],
-  ['Accounts', [['gst', 'GST files', 'file', 'owner'], ['books', 'Profit & balance sheet', 'scale', 'owner'], ['expenses', 'Expenses', 'wallet', 'owner'], ['audit', 'Activity log', 'list', 'owner'], ['design', 'Bill design', 'receipt', 'owner'], ['online', 'Online and home', 'up', 'owner'], ['settings', 'Settings', 'gear', 'owner']]]
+  ['Accounts', [['gst', 'GST files', 'file', 'owner'], ['vouchers', 'Vouchers & day book', 'edit', 'owner'], ['ledgers', 'Ledgers & dues', 'list', 'owner'], ['books', 'Profit & balance sheet', 'scale', 'owner'], ['expenses', 'Expenses', 'wallet', 'owner'], ['audit', 'Activity log', 'list', 'owner'], ['design', 'Bill design', 'receipt', 'owner'], ['online', 'Online and home', 'up', 'owner'], ['settings', 'Settings', 'gear', 'owner']]]
 ];
 const HOME_HIDE = ['pos', 'returns', 'labels', 'purchase', 'design', 'settings', 'close'];
 const TITLES = Object.fromEntries(NAV.flatMap(g => g[1]).map(n => [n[0], n[1]]));
@@ -495,7 +496,7 @@ function receiptHtml(b, title, size) {
   ${sh.logo && st.logo ? `<div class="c"><img src="${st.logo}" style="max-width:${w * .5}mm;max-height:${logoH}mm" alt=""></div>` : ''}<h1>${esc(st.shop)}</h1>${d.tagline ? `<div class="c">${esc(d.tagline)}</div>` : ''}<div class="c">${sh.address && st.address ? esc(st.address) + '<br>' : ''}${contact ? esc(contact) + '<br>' : ''}${sh.gstin && st.gstin ? 'GSTIN ' + esc(st.gstin) : ''}</div><hr>
   <div class="t">${esc(title)}</div>${esc(b.no)}  ${esc(niceDate(b.date))} ${esc(b.time)}${sh.customer ? `<br>${esc(b.customer)}${b.phone ? ' · ' + esc(b.phone) : ''}${b.gstin ? '<br>GSTIN ' + esc(b.gstin) : ''}` : ''}${b.saleNo ? '<br>Against bill ' + esc(b.saleNo) : ''}<hr>
   <table>${b.lines.map(l => `<tr><td colspan="2">${esc(l.name)}</td></tr><tr><td>${l.qty} × ${r2(l.rate)}${sh.disc && l.disc ? ' −' + l.disc + '%' : ''}${sh.hsn ? ` <small>HSN ${esc(l.hsn)}</small>` : ''}${sh.gstCol ? ` <small>${gstOf(l)}%</small>` : ''}</td><td class="r">${r2(lineGross(l)).toFixed(2)}</td></tr>`).join('')}</table><hr>
-  <table><tr><td>Items ${b.lines.reduce((s, l) => s + l.qty, 0)}</td><td></td></tr>${sh.taxSplit ? `<tr><td>Taxable</td><td class="r">${b.taxable.toFixed(2)}</td></tr><tr><td>CGST</td><td class="r">${(b.tax / 2).toFixed(2)}</td></tr><tr><td>SGST</td><td class="r">${(b.tax / 2).toFixed(2)}</td></tr>` : `<tr><td>GST included</td><td class="r">${b.tax.toFixed(2)}</td></tr>`}<tr class="big"><td>TOTAL</td><td class="r">₹${b.total.toFixed(2)}</td></tr></table>
+  <table><tr><td>Items ${b.lines.reduce((s, l) => s + l.qty, 0)}</td><td></td></tr>${(sh.taxSplit && !b.igst) ? `<tr><td>Taxable</td><td class="r">${b.taxable.toFixed(2)}</td></tr><tr><td>CGST</td><td class="r">${(b.tax / 2).toFixed(2)}</td></tr><tr><td>SGST</td><td class="r">${(b.tax / 2).toFixed(2)}</td></tr>` : `<tr><td>${b.igst ? 'IGST' : 'GST'} included</td><td class="r">${b.tax.toFixed(2)}</td></tr>`}<tr class="big"><td>TOTAL</td><td class="r">₹${b.total.toFixed(2)}</td></tr></table>
   ${sh.words ? `<small>${inWords(b.total)}</small>` : ''}${b.mode ? `<div>Paid by ${esc(b.mode)}</div>` : ''}${qr}<hr>${sh.terms && d.terms ? `<small>${esc(d.terms).replace(/\n/g, '<br>')}</small><hr>` : ''}${sh.footer && st.footer ? `<div class="c">${esc(st.footer)}</div>` : ''}${social ? `<div class="c"><small>${esc(social)}</small></div>` : ''}${stores ? `<div class="c"><small>Shop online: ${esc(stores)}</small></div>` : ''}${mapq}${sh.servedBy && b.by ? `<div class="c">Served by ${esc(b.by)}</div>` : ''}</body></html>`;
   }
   const a4 = sz === 'a4', fs = a4 ? 12.5 : 10.5, ac = d.style === 'plain' ? '#000' : (d.accent || '#2453d4'), modern = d.style === 'modern';
@@ -514,8 +515,8 @@ function receiptHtml(b, title, size) {
   <div class="meta">${sh.customer ? `<div><div class="lab">Bill to</div><b>${esc(b.customer)}</b>${b.phone ? '<br>Ph ' + esc(b.phone) : ''}${b.gstin ? '<br>GSTIN ' + esc(b.gstin) : ''}</div>` : '<div></div>'}<div style="text-align:right">${b.saleNo ? `<div class="lab">Against bill</div>${esc(b.saleNo)}<br>` : ''}${b.mode ? `<div class="lab">Payment</div>${esc(b.mode)}` : ''}${st.state ? `<br><span class="lab">Place of supply</span> ${esc(st.state)}` : ''}</div></div>
   <table><thead><tr>${cols.map(([h, c]) => `<th class="${c}">${h}</th>`).join('')}</tr></thead><tbody>${b.lines.map((l, i) => `<tr>${row(l, i)}</tr>`).join('')}</tbody></table>
   <div class="sum"><div class="l">${sh.words ? `<div class="lab">Amount in words</div><b>${inWords(b.total)}</b>` : ''}
-   ${sh.taxTable ? `<table class="tt"><tr><th>GST rate</th><th class="r">Taxable</th>${sh.taxSplit ? '<th class="r">CGST</th><th class="r">SGST</th>' : '<th class="r">GST</th>'}</tr>${Object.entries(rates).map(([g, r]) => `<tr><td>${g}%</td><td class="r">${r.tv.toFixed(2)}</td>${sh.taxSplit ? `<td class="r">${(r.tax / 2).toFixed(2)}</td><td class="r">${(r.tax / 2).toFixed(2)}</td>` : `<td class="r">${r.tax.toFixed(2)}</td>`}</tr>`).join('')}</table>` : ''}${qr}${mapq}</div>
-   <table class="tot"><tr><td>Taxable value</td><td class="r">${b.taxable.toFixed(2)}</td></tr>${sh.taxSplit ? `<tr><td>CGST</td><td class="r">${(b.tax / 2).toFixed(2)}</td></tr><tr><td>SGST</td><td class="r">${(b.tax / 2).toFixed(2)}</td></tr>` : `<tr><td>GST</td><td class="r">${b.tax.toFixed(2)}</td></tr>`}<tr class="g"><td>Total</td><td class="r">₹${b.total.toFixed(2)}</td></tr></table></div>
+   ${sh.taxTable ? `<table class="tt"><tr><th>GST rate</th><th class="r">Taxable</th>${(sh.taxSplit && !b.igst) ? '<th class="r">CGST</th><th class="r">SGST</th>' : (b.igst ? '<th class="r">IGST</th>' : '<th class="r">GST</th>')}</tr>${Object.entries(rates).map(([g, r]) => `<tr><td>${g}%</td><td class="r">${r.tv.toFixed(2)}</td>${(sh.taxSplit && !b.igst) ? `<td class="r">${(r.tax / 2).toFixed(2)}</td><td class="r">${(r.tax / 2).toFixed(2)}</td>` : `<td class="r">${r.tax.toFixed(2)}</td>`}</tr>`).join('')}</table>` : ''}${qr}${mapq}</div>
+   <table class="tot"><tr><td>Taxable value</td><td class="r">${b.taxable.toFixed(2)}</td></tr>${(sh.taxSplit && !b.igst) ? `<tr><td>CGST</td><td class="r">${(b.tax / 2).toFixed(2)}</td></tr><tr><td>SGST</td><td class="r">${(b.tax / 2).toFixed(2)}</td></tr>` : `<tr><td>${b.igst ? 'IGST' : 'GST'}</td><td class="r">${b.tax.toFixed(2)}</td></tr>`}<tr class="g"><td>Total</td><td class="r">₹${b.total.toFixed(2)}</td></tr></table></div>
   <div class="foot"><div class="l">${sh.bank && d.bank ? `<div class="lab">Bank details</div>${esc(d.bank).replace(/\n/g, '<br>')}<br><br>` : ''}${sh.terms && d.terms ? `<div class="lab">Terms</div>${esc(d.terms).replace(/\n/g, '<br>')}` : ''}</div>${sh.signature ? `<div class="sig">For ${esc(st.shop)}<div>${esc(d.sign || 'Authorised signatory')}</div></div>` : ''}</div>
   <div class="bot">${sh.footer && st.footer ? esc(st.footer) + '<br>' : ''}${social ? esc(social) + '<br>' : ''}${stores ? 'Shop online: ' + esc(stores) + '<br>' : ''}${sh.servedBy && b.by ? 'Served by ' + esc(b.by) : ''}</div></body></html>`;
 }
@@ -790,12 +791,12 @@ V.bills = () => {
   const list = S.sales.filter(b => (!billDay || b.date === billDay) && (!billQ || (b.no + ' ' + b.customer + ' ' + b.phone).toLowerCase().includes(billQ.toLowerCase()))).slice(-300).reverse();
   $('#page').innerHTML = `<div class="row" style="margin-bottom:14px"><div class="search sp" style="max-width:420px">${ic('search')}<input class="in" id="bq" placeholder="Bill number, customer or phone" value="${esc(billQ)}"></div><input class="in" type="date" id="bd" value="${billDay}" style="width:180px"><button class="btn" id="bt">Today</button><button class="btn" id="ba">All days</button></div>
   <div class="tw"><table class="tbl"><thead><tr><th>Bill</th><th>Date</th><th>Customer</th><th>Payment</th><th>Made by</th><th class="r">Total</th><th></th></tr></thead><tbody>
-  ${list.map(b => `<tr><td><b>${esc(b.no)}</b></td><td>${esc(niceDate(b.date))} <span class="mut">${esc(b.time)}</span></td><td>${esc(b.customer)} ${b.gstin ? '<span class="tag pri">GST bill</span>' : ''}</td><td><span class="tag ${b.mode === 'Credit' && !b.paid ? 'warn' : ''}">${esc(b.mode)}${b.mode === 'Credit' && !b.paid ? ' · due' : ''}</span></td><td>${esc(b.by)}</td><td class="r"><b>${inr(b.total)}</b></td><td class="r"><button class="btn s" data-b="${esc(b.no)}">Open</button>${b.mode === 'Credit' && !b.paid && user.role === 'owner' ? ` <button class="btn s" data-paid="${esc(b.no)}">Mark paid</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No bills found.</td></tr>'}</tbody></table></div>`;
+  ${list.map(b => `<tr><td><b>${esc(b.no)}</b></td><td>${esc(niceDate(b.date))} <span class="mut">${esc(b.time)}</span></td><td>${esc(b.customer)} ${b.gstin ? '<span class="tag pri">GST bill</span>' : ''}</td><td><span class="tag ${billDue(b) > 0 ? 'warn' : ''}">${esc(b.mode)}${billDue(b) > 0 ? ' · due' : ''}</span></td><td>${esc(b.by)}</td><td class="r"><b>${inr(b.total)}</b></td><td class="r"><button class="btn s" data-b="${esc(b.no)}">Open</button>${b.mode === 'Credit' && billDue(b) > 0 && user.role === 'owner' ? ` <button class="btn s" data-paid="${esc(b.no)}">Receive ${inr(billDue(b))}</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No bills found.</td></tr>'}</tbody></table></div>`;
   $('#bq').oninput = e => { billQ = e.target.value; clearTimeout(V.bt); V.bt = setTimeout(() => { V.bills(); $('#bq').focus(); $('#bq').setSelectionRange(99, 99); }, 250); };
   $('#bd').onchange = e => { billDay = e.target.value; V.bills(); };
   $('#bt').onclick = () => { billDay = today(); V.bills(); }; $('#ba').onclick = () => { billDay = ''; V.bills(); };
   $$('[data-b]').forEach(b => b.onclick = () => showBill(S.sales.find(s => s.no === b.dataset.b)));
-  $$('[data-paid]').forEach(b => b.onclick = () => { const s = S.sales.find(s => s.no === b.dataset.paid); if (HOME) return homeSend('paid', { no: s.no }, 'Bill ' + s.no + ' paid'); s.paid = true; s.paidOn = today(); log(`Credit bill ${s.no} marked paid`); V.bills(); });
+  $$('[data-paid]').forEach(b => b.onclick = () => { const s = S.sales.find(s => s.no === b.dataset.paid); return voucherForm('Receipt', { party: custL(s), amount: billDue(s), against: s.no }); s.paid = true; s.paidOn = today(); log(`Credit bill ${s.no} marked paid`); V.bills(); });
 };
 
 // ----- returns -----
@@ -810,7 +811,7 @@ V.returns = () => {
     const done = id => sum(S.returns.filter(r => r.saleNo === b.no), r => r.lines.find(l => l.id === id)?.qty || 0);
     $('#rr').innerHTML = `<div class="hd"><h3>${esc(b.no)} · ${esc(niceDate(b.date))} · ${esc(b.customer)}</h3><b>${inr(b.total)}</b></div>
      <div class="tw"><table class="tbl"><thead><tr><th>Item</th><th class="r">Sold</th><th class="r">Already returned</th><th class="r">Return now</th></tr></thead><tbody>${b.lines.map((l, i) => { const m = l.qty - done(l.id); return `<tr><td>${esc(l.name)}</td><td class="r">${l.qty}</td><td class="r">${l.qty - m || ''}</td><td class="r"><input class="in" data-r="${i}" type="number" min="0" max="${m}" value="0" style="width:90px;min-height:36px" ${m ? '' : 'disabled'}></td></tr>`; }).join('')}</tbody></table></div>
-     <div class="row" style="margin-top:14px"><label class="f sp">Reason<select class="in" id="rs"><option>Broken or damaged</option><option>Wrong shade or size</option><option>Extra boxes not used</option><option>Customer changed mind</option></select></label><label class="f sp">Refund by<select class="in" id="rm"><option>Cash</option><option>UPI</option><option>Adjust in next bill</option></select></label></div>
+     <div class="row" style="margin-top:14px"><label class="f sp">Reason<select class="in" id="rs"><option>Broken or damaged</option><option>Wrong shade or size</option><option>Extra boxes not used</option><option>Customer changed mind</option></select></label><label class="f sp">Refund by<select class="in" id="rm">${b.mode === 'Credit' && billDue(b) > 0 ? '<option>Reduce what they owe</option>' : ''}<option>Cash</option><option>UPI</option><option>Adjust in next bill</option></select></label></div>
      <div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn pri" id="rd">Make credit note</button></div>`;
     $('#rd').onclick = () => {
       const lines = []; $$('[data-r]').forEach(e => { const l = b.lines[e.dataset.r]; const q = Math.min(Math.max(0, Math.round(+e.value) || 0), l.qty - done(l.id)); if (q > 0) lines.push({ id: l.id, qty: q, rate: l.rate, disc: l.disc || 0 }); });
@@ -1175,7 +1176,7 @@ V.purchase = () => {
   $('#page').innerHTML = `<div class="grid g21"><div class="card"><h2>Enter a supplier bill</h2><p class="mut sm">Attach a photo of the bill so it is kept with the entry. Stock and cost prices update when you save.</p>
     <div class="form" style="margin-top:12px"><label class="f">Supplier<input class="in" id="ps" list="sl" value="${esc(pur.supplier)}"></label><datalist id="sl">${sups.map(s => `<option value="${esc(s)}">`).join('')}</datalist>
      <label class="f">Supplier GSTIN<input class="in" id="pg" value="${esc(pur.gstin)}"></label><label class="f">Bill number<input class="in" id="pn" value="${esc(pur.invNo)}"></label><label class="f">Bill date<input class="in" id="pd" type="date" value="${pur.date || today()}"></label>
-     <label class="f">Payment<select class="in" id="pp">${['Paid', 'To pay later'].map(o => `<option ${o === pur.paid ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
+     <label class="f">Payment<select class="in" id="pp">${['Paid', 'Paid by bank or UPI', 'To pay later'].map(o => `<option ${o === pur.paid ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
      <label class="f">Photo of the bill<input class="in" id="pf" type="file" accept="image/*"></label></div>
     ${pur.photo ? `<img class="photo" src="${pur.photo}" alt="Bill photo" style="margin-top:12px">` : ''}
     <h3 style="margin:18px 0 8px">Items on the bill</h3>
@@ -1189,11 +1190,11 @@ V.purchase = () => {
   $('#pa').onclick = () => { keep(); const q = Math.round(+$('#pq').value), r = +$('#pr').value; if (!q || !r) return toast('Enter quantity and rate', 'bad'); pur.lines.push({ id: $('#pi').value, qty: q, rate: r }); V.purchase(); };
   $$('[data-x]').forEach(b => b.onclick = () => { keep(); pur.lines.splice(b.dataset.x, 1); V.purchase(); });
   $$('[data-ph]').forEach(b => b.onclick = () => { const p = S.purchases.find(x => x.no === b.dataset.ph); modal({ title: esc(p.supplier) + ' · ' + esc(p.invNo), wide: true, body: `<img src="${p.photo}" style="width:100%;border-radius:10px" alt="Bill photo">` }); });
-  $$('[data-pp]').forEach(b => b.onclick = () => { const p = S.purchases.find(x => x.no === b.dataset.pp); p.paid = true; p.paidOn = today(); log(`Paid supplier ${p.supplier} bill ${p.invNo}`); save(); V.purchase(); });
+  $$('[data-pp]').forEach(b => b.onclick = () => { const p = S.purchases.find(x => x.no === b.dataset.pp); return voucherForm('Payment', { party: supL(p), amount: purDue(p), against: p.no }); p.paid = true; p.paidOn = today(); log(`Paid supplier ${p.supplier} bill ${p.invNo}`); save(); V.purchase(); });
   $('#psave').onclick = () => { keep(); if (!pur.supplier) return toast('Enter the supplier name', 'bad'); if (pur.gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/.test(pur.gstin)) return toast('Supplier GSTIN does not look right', 'bad');
     const lines = pur.lines.map(l => ({ id: l.id, qty: l.qty, rate: r2(l.rate * (1 + item(l.id).gst / 100)), disc: 0 }));
-    const p = mkBill('PUR', lines, { supplier: pur.supplier, gstin: pur.gstin, invNo: pur.invNo, photo: pur.photo, paid: pur.paid === 'Paid', by: user.name, at: new Date(pur.date + 'T12:00') });
-    p.lines.forEach(l => { const it = item(l.id); it.stock += l.qty; it.cost = r2(l.rate); });
+    const p = mkBill('PUR', lines, { supplier: pur.supplier, gstin: pur.gstin, invNo: pur.invNo, photo: pur.photo, paid: pur.paid !== 'To pay later', payMode: pur.paid === 'Paid by bank or UPI' ? 'Bank' : 'Cash', by: user.name, at: new Date(pur.date + 'T12:00') });
+    p.lines.forEach(l => { const it = item(l.id), old = Math.max(0, it.stock); it.cost = old > 0 && it.cost > 0 ? r2((old * it.cost + l.qty * l.rate) / (old + l.qty)) : r2(l.rate); it.stock += l.qty; }); // average cost, so old stock is not revalued
     S.purchases.push(p); log(`Purchase from ${p.supplier} for ${inr(p.total)}, bill ${p.invNo}`); pur = { lines: [], photo: '', supplier: '', gstin: '', invNo: '', date: '', paid: 'Paid' }; save(); V.purchase(); toast('Purchase saved and stock updated'); };
 };
 
@@ -1235,7 +1236,7 @@ V.gst = () => {
     const b2c = {}; s.filter(b => !b.gstin).forEach(b => b.lines.forEach(l => { const g = lineGross(l), tv = g / (1 + l.gst / 100); b2c[l.gst] = b2c[l.gst] || { tv: 0, t: 0 }; b2c[l.gst].tv += tv; b2c[l.gst].t += g - tv; }));
     excel(`GST-${m}.xlsx`, {
       'Sales register': [H('Customer'), ...LR(s, 'customer')],
-      'B2B invoices': [['GSTIN of recipient', 'Receiver name', 'Invoice number', 'Invoice date', 'Invoice value', 'Place of supply', 'Taxable value', 'GST'], ...b2b.map(b => [b.gstin, b.customer, b.no, b.date, b.total, S.settings.state, b.taxable, b.tax])],
+      'B2B invoices': [['GSTIN of recipient', 'Receiver name', 'Invoice number', 'Invoice date', 'Invoice value', 'Place of supply (state code)', 'Taxable value', 'IGST', 'CGST', 'SGST'], ...b2b.map(b => [b.gstin, b.customer, b.no, b.date, b.total, (b.gstin || '').slice(0, 2) || shopStateCode(), b.taxable, b.igst ? b.tax : 0, b.igst ? 0 : r2(b.tax / 2), b.igst ? 0 : r2(b.tax - r2(b.tax / 2))])],
       'B2C summary': [['Place of supply', 'GST %', 'Taxable value', 'CGST', 'SGST'], ...Object.entries(b2c).map(([g, x]) => [S.settings.state, +g, r2(x.tv), r2(x.t / 2), r2(x.t / 2)])],
       'HSN summary': [['HSN', 'Unit', 'GST %', 'Total quantity', 'Taxable value', 'CGST', 'SGST', 'Total value'], ...Object.values(h).map(x => [x.hsn, x.unit, x.gst, x.q, r2(x.tv), r2(x.t / 2), r2(x.t / 2), r2(x.tv + x.t)])],
       'Sales returns': [[...H('Customer'), 'Against bill', 'Reason'], ...r.flatMap(b => LR([b], 'customer').map(x => [...x, b.saleNo, b.reason]))],
@@ -1247,35 +1248,205 @@ V.gst = () => {
 
 // ----- books -----
 function fyOf(d) { const y = +d.slice(0, 4), mo = +d.slice(5, 7); const s = mo >= 4 ? y : y - 1; return [s + '-04-01', (s + 1) + '-03-31', `${s}-${String(s + 1).slice(2)}`]; }
+// ---------- accounts (Tally-style): every bill, return, purchase, expense and day close posts itself ----------
+// Ledgers are worked out from the shop's records plus the vouchers entered by hand, so they can never drift apart.
+const STATE_CODES = { 'Jammu and Kashmir': '01', 'Himachal Pradesh': '02', Punjab: '03', Chandigarh: '04', Uttarakhand: '05', Haryana: '06', Delhi: '07', Rajasthan: '08', 'Uttar Pradesh': '09', Bihar: '10', Sikkim: '11', 'Arunachal Pradesh': '12', Nagaland: '13', Manipur: '14', Mizoram: '15', Tripura: '16', Meghalaya: '17', Assam: '18', 'West Bengal': '19', Jharkhand: '20', Odisha: '21', Chhattisgarh: '22', 'Madhya Pradesh': '23', Gujarat: '24', Maharashtra: '27', Karnataka: '29', Goa: '30', Kerala: '32', 'Tamil Nadu': '33', Puducherry: '34', Telangana: '36', 'Andhra Pradesh': '37' };
+const shopStateCode = () => (S.settings.gstin || '').slice(0, 2) || STATE_CODES[S.settings.state] || '21';
+const otherState = gstin => !!gstin && /^\d{2}/.test(gstin) && gstin.slice(0, 2) !== shopStateCode();
+const GROUPS = { 'Cash': 'Cash in hand', 'Bank': 'Bank accounts', 'Sales': 'Sales', 'Sales returns': 'Sales', 'Purchases': 'Purchases', 'Output CGST': 'Duties and taxes', 'Output SGST': 'Duties and taxes', 'Output IGST': 'Duties and taxes', 'Input CGST': 'Duties and taxes', 'Input SGST': 'Duties and taxes', 'Input IGST': 'Duties and taxes', 'Capital': 'Capital', 'Drawings': 'Capital', 'Opening stock': 'Stock', 'Customer advances': 'Current liabilities', 'Cash shortage': 'Indirect expenses', 'Cash excess': 'Indirect income', 'Other income': 'Indirect income', 'Discount received': 'Indirect income', 'Furniture and fittings': 'Fixed assets', 'Computers and equipment': 'Fixed assets', 'Loans taken': 'Loans', 'Deposits paid': 'Current assets' };
+const PL_GROUPS = ['Sales', 'Purchases', 'Direct expenses', 'Indirect expenses', 'Indirect income'];
+const groupOf = l => GROUPS[l] || (l.startsWith('Customer: ') ? 'Sundry debtors' : l.startsWith('Supplier: ') ? 'Sundry creditors' : l.startsWith('Expense: ') ? 'Indirect expenses' : 'Current assets');
+const custL = b => 'Customer: ' + ((b.customer && b.customer !== 'Walk-in customer') ? b.customer + (b.phone ? ' (' + b.phone + ')' : '') : 'Walk-in');
+const supL = p => 'Supplier: ' + (p.supplier || 'Unknown');
+const moneyL = m => /^(Cash|Paid in cash|Paid)$/i.test(m || 'Cash') ? 'Cash' : 'Bank';
+const VTYPES = { Receipt: ['Money in', '#0f9d58', 'cash'], Payment: ['Money out', '#e8453c', 'wallet'], Contra: ['Cash ↔ bank', '#7c4dff', 'scale'], Journal: ['Adjustment', '#f29900', 'edit'], Sales: ['Sales bill', '#2453d4', 'receipt'], 'Credit note': ['Sales return', '#c2185b', 'ret'], Purchase: ['Purchase bill', '#00897b', 'truck'], Expense: ['Expense', '#ef6c00', 'wallet'], Opening: ['Opening', '#546e7a', 'home'] };
+function taxLines(b, side, inp) { // side +1 debit, -1 credit
+  const p = inp ? 'Input ' : 'Output ', t = b.tax || 0;
+  if (b.igst) return [[p + 'IGST', side * t]];
+  const c = r2(t / 2); return [[p + 'CGST', side * c], [p + 'SGST', side * r2(t - c)]];
+}
+const recAgainst = no => (S.vouchers || []).filter(v => !v.cancelled && v.against === no);
+function billDue(b) { if (b.mode !== 'Credit') return 0; const paid = sum(recAgainst(b.no), v => v.amount || 0) + (b.paid && !recAgainst(b.no).length ? b.total : 0); const ret = sum(S.returns.filter(r => r.saleNo === b.no && r.mode === 'Reduce what they owe'), 'total'); return r2(Math.max(0, b.total - paid - ret)); }
+function purDue(p) { if (p.paid) { return recAgainst(p.no).length ? r2(Math.max(0, p.total - sum(recAgainst(p.no), v => v.amount || 0))) : 0; } return r2(Math.max(0, p.total - sum(recAgainst(p.no), v => v.amount || 0))); }
+function postings() {
+  const E = [], st = S.settings, add = (date, type, no, party, note, lines, ref) => E.push({ date, type, no, party, note, lines: lines.filter(x => Math.abs(x[1]) > 0.004).map(([l, a]) => ({ l, a: r2(a) })), ref });
+  const start = st.startDate || [S.sales[0]?.date, S.purchases[0]?.date, S.expenses[0]?.date].filter(Boolean).sort()[0] || today();
+  const cap = (+st.cash0 || 0) + (+st.bank0 || 0) + (+st.openStock || 0);
+  if (cap) add(start, 'Opening', 'OPEN', '', 'Starting figures', [['Cash', +st.cash0 || 0], ['Bank', +st.bank0 || 0], ['Opening stock', +st.openStock || 0], ['Capital', -cap]]);
+  for (const b of S.sales) add(b.date, 'Sales', b.no, b.customer, b.mode, [[b.mode === 'Credit' ? custL(b) : moneyL(b.mode), b.total], ['Sales', -b.taxable], ...taxLines(b, -1)], b);
+  for (const b of S.sales) if (b.mode === 'Credit' && b.paid && !recAgainst(b.no).length) add(b.paidOn || b.date, 'Receipt', 'R-' + b.no, b.customer, 'Credit bill paid', [['Cash', b.total], [custL(b), -b.total]]);
+  for (const r of S.returns) { const sb0 = S.sales.find(x => x.no === r.saleNo) || r; const to = r.mode === 'Reduce what they owe' ? custL(sb0) : r.mode === 'Adjust in next bill' ? 'Customer advances' : moneyL(r.mode);
+    add(r.date, 'Credit note', r.no, r.customer, 'Return against ' + (r.saleNo || ''), [['Sales returns', r.taxable], ...taxLines(r, 1), [to, -r.total]], r); }
+  for (const p of S.purchases) { const pay = p.paid ? (p.payMode === 'Bank' ? 'Bank' : 'Cash') : supL(p);
+    add(p.date, 'Purchase', p.no, p.supplier, 'Bill ' + (p.invNo || ''), [['Purchases', p.taxable], ...taxLines(p, 1, true), [p.paid && !p.paidOn ? pay : supL(p), -p.total]], p);
+    if (p.paid && p.paidOn && !recAgainst(p.no).length) add(p.paidOn, 'Payment', 'P-' + p.no, p.supplier, 'Supplier paid', [[supL(p), p.total], ['Cash', -p.total]]); }
+  for (const e of S.expenses) add(e.date, 'Expense', e.rid || 'EXP', e.head, e.note || '', [['Expense: ' + e.head, e.amount], [moneyL(e.mode), -e.amount]]);
+  for (const c of S.closings) { if (c.deposited > 0) add(c.date, 'Contra', 'DEP-' + c.date, '', 'Cash deposited in bank', [['Bank', c.deposited], ['Cash', -c.deposited]]);
+    if (c.diff < 0) add(c.date, 'Journal', 'SHORT-' + c.date, c.by, 'Cash short at day close', [['Cash shortage', -c.diff], ['Cash', c.diff]]);
+    if (c.diff > 0) add(c.date, 'Journal', 'EXTRA-' + c.date, c.by, 'Extra cash at day close', [['Cash', c.diff], ['Cash excess', -c.diff]]); }
+  for (const v of S.vouchers || []) if (!v.cancelled) add(v.date, v.type, v.no, v.party || '', v.note || '', v.lines.map(x => [x.l, (x.dr || 0) - (x.cr || 0)]), v);
+  return E.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+function balances(E, upto, from) { const B = {}; for (const e of E) { if (upto && e.date > upto) continue; if (from && e.date < from) continue; for (const x of e.lines) B[x.l] = (B[x.l] || 0) + x.a; } return B; }
+function ledgerNames(E) { const s = new Set(['Cash', 'Bank', 'Capital', 'Drawings', 'Sales', 'Purchases', 'Other income']); E.forEach(e => e.lines.forEach(x => s.add(x.l))); (S.settings.ledgers || []).forEach(l => s.add(l)); return [...s].sort((a, b) => groupOf(a).localeCompare(groupOf(b)) || a.localeCompare(b)); }
+// Stock on a past date: today's stock with later movements undone, at today's (average) cost before GST.
+function stockValueOn(d) {
+  if (d >= today()) return r2(sum(S.items, i => Math.max(0, i.stock) * i.cost / (1 + i.gst / 100)));
+  const q = Object.fromEntries(S.items.map(i => [i.id, i.stock]));
+  S.sales.filter(b => b.date > d).forEach(b => b.lines.forEach(l => q[l.id] = (q[l.id] || 0) + l.qty));
+  S.purchases.filter(b => b.date > d).forEach(b => b.lines.forEach(l => q[l.id] = (q[l.id] || 0) - l.qty));
+  S.returns.filter(b => b.date > d && !/Broken/.test(b.reason || '')).forEach(b => b.lines.forEach(l => q[l.id] = (q[l.id] || 0) - l.qty));
+  S.adjustments.filter(a => a.date > d).forEach(a => q[a.id] = (q[a.id] || 0) - a.qty);
+  return r2(sum(S.items, i => Math.max(0, q[i.id] || 0) * i.cost / (1 + i.gst / 100)));
+}
+const fyList = () => { const ys = new Set([fyOf(today())[2]]); [...S.sales, ...S.purchases, ...S.expenses].forEach(x => ys.add(fyOf(x.date)[2])); return [...ys].sort().reverse(); };
+const fyRange = fy => { const s = +fy.slice(0, 4); return [s + '-04-01', (s + 1) + '-03-31', fy]; };
+let accFy = null;
+function fyPick(id) { const list = fyList(); if (!accFy || !list.includes(accFy)) accFy = list[0]; return `<select class="in" id="${id}" style="width:auto">${list.map(f => `<option ${f === accFy ? 'selected' : ''}>${f}</option>`).join('')}</select>`; }
+function accounts(fy) {
+  const [from, to] = fyRange(fy), E = postings(), all = balances(E, to), open = balances(E, dstr(new Date(new Date(from + 'T12:00') - 864e5)));
+  const per = {}; for (const e of E) if (e.date >= from && e.date <= to) for (const x of e.lines) per[x.l] = (per[x.l] || 0) + x.a;
+  const isPL = l => PL_GROUPS.includes(groupOf(l));
+  const startDate = E[0]?.date || from;
+  const openStk = from <= startDate ? (+S.settings.openStock || 0) : stockValueOn(dstr(new Date(new Date(from + 'T12:00') - 864e5)));
+  const closeStk = stockValueOn(to < today() ? to : today());
+  const plRows = Object.entries(per).filter(([l]) => isPL(l));
+  const income = -sum(plRows, r => r[1]); // credit balances are income
+  const profit = r2(income - openStk + closeStk);
+  // Balance sheet at year end: every non profit-and-loss ledger, stock at closing value, all profits to date.
+  const cumPL = -sum(Object.entries(all).filter(([l]) => isPL(l)), r => r[1]) - (+S.settings.openStock || 0) + closeStk;
+  const bsRows = Object.entries(all).filter(([l, v]) => !isPL(l) && l !== 'Opening stock' && Math.abs(v) > 0.004);
+  return { from, to, E, all, open, per, profit, openStk, closeStk, plRows, bsRows, cumPL: r2(cumPL), earlier: r2(cumPL - profit) };
+}
+// ----- vouchers and day book -----
+let dbFrom = null, dbTo = null, dbType = 'All';
+V.vouchers = () => {
+  dbFrom = dbFrom || today(); dbTo = dbTo || today();
+  const E = postings().filter(e => e.date >= dbFrom && e.date <= dbTo && (dbType === 'All' || e.type === dbType)).reverse();
+  const tot = e => sum(e.lines.filter(x => x.a > 0), x => x.a);
+  $('#page').innerHTML = `<div class="vbtns">${['Receipt', 'Payment', 'Contra', 'Journal'].map(t => `<button class="vbtn" data-nv="${t}" style="--c:${VTYPES[t][1]}">${ic(VTYPES[t][2])}<b>${t}</b><span>${VTYPES[t][0]}</span></button>`).join('')}</div>
+   <div class="card" style="margin-top:16px"><div class="hd"><h2>Day book</h2><div class="row"><input class="in" type="date" id="dbf" value="${dbFrom}" style="width:170px"><span class="mut">to</span><input class="in" type="date" id="dbt" value="${dbTo}" style="width:170px"><select class="in" id="dbty" style="width:auto">${['All', ...Object.keys(VTYPES)].map(t => `<option ${t === dbType ? 'selected' : ''}>${t}</option>`).join('')}</select><button class="btn" id="dbx">${ic('download')} Excel</button></div></div>
+   <div class="tw"><table class="tbl"><thead><tr><th>Date</th><th>Type</th><th>Number</th><th>Party / details</th><th class="r">Amount</th><th></th></tr></thead><tbody>${E.slice(0, 400).map((e, i) => `<tr><td>${esc(niceDate(e.date))}</td><td><span class="vchip" style="--c:${(VTYPES[e.type] || VTYPES.Journal)[1]}">${esc(e.type)}</span></td><td><b>${esc(e.no)}</b></td><td>${esc(e.party || '')} <span class="mut">${esc(e.note || '')}</span></td><td class="r"><b>${inr(tot(e), 1)}</b></td><td class="r"><button class="btn s" data-vo="${i}">Open</button></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nothing on these days.</td></tr>'}</tbody></table></div></div>`;
+  const keepD = () => { dbFrom = $('#dbf').value || today(); dbTo = $('#dbt').value || dbFrom; dbType = $('#dbty').value; V.vouchers(); };
+  ['#dbf', '#dbt', '#dbty'].forEach(s => $(s).onchange = keepD);
+  $$('[data-nv]').forEach(b => b.onclick = () => voucherForm(b.dataset.nv));
+  $$('[data-vo]').forEach(b => b.onclick = () => voucherView(E[b.dataset.vo]));
+  $('#dbx').onclick = () => excel(`day-book-${dbFrom}-to-${dbTo}.xlsx`, { 'Day book': [['Date', 'Type', 'Number', 'Party', 'Details', 'Ledger', 'Debit', 'Credit'], ...E.slice().reverse().flatMap(e => e.lines.map(x => [e.date, e.type, e.no, e.party, e.note, x.l, x.a > 0 ? x.a : '', x.a < 0 ? -x.a : '']))] });
+};
+function voucherView(e) {
+  const v = e.ref && e.ref.lines && e.ref.type === e.type && (S.vouchers || []).includes(e.ref) ? e.ref : null;
+  modal({ title: esc(e.type) + ' ' + esc(e.no), body: `<p class="mut">${esc(niceDate(e.date))} · ${esc(e.party || '')} ${esc(e.note || '')}${v && v.against ? ' · against ' + esc(v.against) : ''}${v ? ' · entered by ' + esc(v.by || '') : ''}</p>
+   <table class="tbl"><thead><tr><th>Ledger</th><th class="r">Debit</th><th class="r">Credit</th></tr></thead><tbody>${e.lines.map(x => `<tr><td>${esc(x.l)}</td><td class="r">${x.a > 0 ? inr(x.a, 1) : ''}</td><td class="r">${x.a < 0 ? inr(-x.a, 1) : ''}</td></tr>`).join('')}</tbody></table>
+   ${v ? '' : '<p class="mut sm" style="margin-top:10px">Made by itself from a bill, return, purchase, expense or day close. To change it, change that entry.</p>'}`,
+    foot: `${v && !HOME ? `<button class="btn danger" id="vcan" style="margin-right:auto">Cancel this voucher</button>` : ''}<button class="btn" data-close>Close</button>`,
+    onOpen: () => { if ($('#vcan')) $('#vcan').onclick = () => { if (locked(v.date)) return toast('This year is locked', 'bad'); ownerCheck('Cancel voucher ' + v.no, () => ask('Cancel voucher', `Cancel ${esc(v.no)}? It stays in the records, marked cancelled.`, 'Cancel voucher', () => { v.cancelled = { by: user.name, at: new Date().toISOString() }; log('Cancelled voucher ' + v.no); save(); closeModal(); render(); }, true)); }; } });
+}
+const locked = d => !!S.settings.lockUpto && d <= S.settings.lockUpto;
+function voucherForm(type, preset) {
+  const E = postings(), names = ledgerNames(E), money = ['Cash', 'Bank'];
+  const partyOpts = names.filter(l => !money.includes(l));
+  const opt = (list, sel) => list.map(l => `<option ${l === sel ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  const dues = type === 'Receipt' ? S.sales.filter(b => billDue(b) > 0) : type === 'Payment' ? S.purchases.filter(p => purDue(p) > 0) : [];
+  const p0 = preset || {};
+  let body;
+  if (type === 'Journal') body = `<div id="jl">${[0, 1].map(() => jRow(names)).join('')}</div><button class="btn s" id="jadd">${ic('plus')} Add line</button><p class="mut sm" id="jt" style="margin-top:8px"></p>`;
+  else body = `<div class="form" style="grid-template-columns:1fr 1fr">
+    ${type === 'Contra' ? `<label class="f">From<select class="in" id="vf">${opt(money, 'Cash')}</select></label><label class="f">To<select class="in" id="vt">${opt(money, 'Bank')}</select></label>`
+      : `<label class="f">${type === 'Receipt' ? 'Received from' : 'Paid to'}<input class="in" id="vp" list="vpl" value="${esc(p0.party || '')}" placeholder="${type === 'Receipt' ? 'Customer, or Other income' : 'Supplier, expense, Drawings...'}"><datalist id="vpl">${opt(partyOpts)}${type === 'Payment' ? ['Expense: Shop rent', 'Expense: Salary', 'Expense: Electricity', 'Drawings', 'Furniture and fittings', 'Computers and equipment'].map(x => `<option>${x}</option>`).join('') : '<option>Other income</option><option>Loans taken</option>'}</datalist></label>
+         <label class="f">${type === 'Receipt' ? 'Into' : 'From'}<select class="in" id="vm">${opt(money, p0.money || 'Cash')}</select></label>`}
+    <label class="f">Amount (₹)<input class="in" id="va" inputmode="decimal" value="${p0.amount || ''}" style="font-size:20px"></label><label class="f">Date<input class="in" type="date" id="vd" value="${today()}"></label>
+    ${dues.length ? `<label class="f" style="grid-column:1/-1">Against bill (optional)<select class="in" id="vag"><option value="">Not against a bill</option>${dues.map(b => `<option value="${esc(b.no)}" ${b.no === p0.against ? 'selected' : ''}>${esc(b.no)} · ${esc(b.customer || b.supplier)} · due ${inr(type === 'Receipt' ? billDue(b) : purDue(b))}</option>`).join('')}</select></label>` : ''}
+    <label class="f" style="grid-column:1/-1">Note<input class="in" id="vn" value="${esc(p0.note || '')}"></label></div>`;
+  modal({ title: `<span class="vchip" style="--c:${VTYPES[type][1]}">${type}</span> ${VTYPES[type][0]}`, wide: type === 'Journal', body,
+    foot: `<button class="btn" data-close>Cancel</button><button class="btn pri" id="vok">Save</button>`,
+    onOpen: () => {
+      if (type === 'Journal') { const tot = () => { let d = 0, c = 0; $$('.jrow').forEach(r => { d += +r.querySelector('.jd').value || 0; c += +r.querySelector('.jc').value || 0; }); $('#jt').innerHTML = `Debit ${inr(d, 1)} · Credit ${inr(c, 1)} ${Math.abs(d - c) < 0.01 && d ? '<span class="tag ok">Balanced</span>' : '<span class="tag warn">Must be equal</span>'}`; };
+        $('#jadd').onclick = () => { $('#jl').insertAdjacentHTML('beforeend', jRow(names)); $('#jl').oninput = tot; }; $('#jl').oninput = tot; tot(); }
+      if ($('#vag')) $('#vag').onchange = e => { const b = [...S.sales, ...S.purchases].find(x => x.no === e.target.value); if (b) { $('#vp').value = type === 'Receipt' ? custL(b) : supL(b); $('#va').value = type === 'Receipt' ? billDue(b) : purDue(b); } };
+      $('#vok').onclick = () => {
+        const date = $('#vd') ? $('#vd').value : today(); let lines, party = '', amount = 0, against = '';
+        if (locked(date)) return toast('That date is in a locked year', 'bad');
+        if (type === 'Journal') { lines = $$('.jrow').map(r => ({ l: r.querySelector('.jl').value.trim(), dr: r2(+r.querySelector('.jd').value || 0), cr: r2(+r.querySelector('.jc').value || 0) })).filter(x => x.l && (x.dr || x.cr));
+          const d = sum(lines, 'dr'), c = sum(lines, 'cr'); if (lines.length < 2 || Math.abs(d - c) > 0.005 || !d) return toast('Debit and credit must be equal', 'bad'); amount = d; }
+        else { amount = r2(+$('#va').value || 0); if (amount <= 0) return toast('Enter the amount', 'bad');
+          if (type === 'Contra') { const f = $('#vf').value, t2 = $('#vt').value; if (f === t2) return toast('Choose two different accounts', 'bad'); lines = [{ l: t2, dr: amount }, { l: f, cr: amount }]; }
+          else { party = $('#vp').value.trim(); if (!party) return toast(type === 'Receipt' ? 'Who gave the money?' : 'Who was paid?', 'bad'); against = $('#vag') ? $('#vag').value : '';
+            const m = $('#vm').value; lines = type === 'Receipt' ? [{ l: m, dr: amount }, { l: party, cr: amount }] : [{ l: party, dr: amount }, { l: m, cr: amount }]; } }
+        const v = { type, date, lines, party, amount, against, note: $('#vn') ? $('#vn').value : '', by: user.name };
+        if (HOME) return homeSend('voucher', v, type + ' voucher');
+        saveVoucher(v); closeModal(); render(); toast(type + ' ' + v.no + ' saved');
+      };
+    } });
+}
+function saveVoucher(v) {
+  S.vouchers = S.vouchers || []; S.seq.v = S.seq.v || {};
+  const k = { Receipt: 'RCP', Payment: 'PAY', Contra: 'CON', Journal: 'JRN' }[v.type] || 'VCH'; S.seq.v[k] = (S.seq.v[k] || 0) + 1;
+  v.no = k + '-' + String(S.seq.v[k]).padStart(4, '0'); v.rid = newId('V'); v.at = new Date().toISOString();
+  if (!(S.settings.ledgers || []).length) S.settings.ledgers = [];
+  v.lines.forEach(x => { if (!S.settings.ledgers.includes(x.l)) S.settings.ledgers.push(x.l); });
+  S.vouchers.push(v); log(`${v.type} voucher ${v.no} ${inr(v.amount || 0)}${v.party ? ' · ' + v.party : ''}`); save(); return v;
+}
+function jRow(names) { return `<div class="jrow row" style="margin-bottom:6px"><input class="in sp jl" list="jll" placeholder="Ledger"><datalist id="jll">${names.map(n => `<option>${esc(n)}</option>`).join('')}</datalist><input class="in jd" inputmode="decimal" placeholder="Debit" style="width:120px"><input class="in jc" inputmode="decimal" placeholder="Credit" style="width:120px"></div>`; }
+// ----- ledgers and dues -----
+let ledSel = null;
+V.ledgers = () => {
+  const f = fyPick('lfy'), [from, to] = fyRange(accFy), E = postings(), names = ledgerNames(E), B = balances(E, to);
+  if (ledSel && !names.includes(ledSel)) ledSel = null;
+  const custDue = S.sales.filter(b => billDue(b) > 0), supDue = S.purchases.filter(p => purDue(p) > 0);
+  const grp = {}; names.forEach(n => (grp[groupOf(n)] = grp[groupOf(n)] || []).push(n));
+  const bal = v => v > 0.004 ? `<span class="dr">${inr(v, 1)} Dr</span>` : v < -0.004 ? `<span class="cr">${inr(-v, 1)} Cr</span>` : '<span class="mut">0</span>';
+  let stmt = '';
+  if (ledSel) { const rows = E.filter(e => e.date <= to && e.lines.some(x => x.l === ledSel)); let run = sum(rows.filter(e => e.date < from), e => sum(e.lines.filter(x => x.l === ledSel), x => x.a)); const op = run;
+    stmt = `<div class="card"><div class="hd"><div><h2>${esc(ledSel)}</h2><span class="mut sm">${esc(groupOf(ledSel))} · ${accFy}</span></div><button class="btn" id="lx">${ic('download')} Excel</button></div><div class="tw" style="max-height:62vh"><table class="tbl"><thead><tr><th>Date</th><th>Entry</th><th>Details</th><th class="r">Debit</th><th class="r">Credit</th><th class="r">Balance</th></tr></thead><tbody><tr><td></td><td colspan="4"><b>Opening balance</b></td><td class="r">${bal(op)}</td></tr>
+     ${rows.filter(e => e.date >= from).map(e => { const a = sum(e.lines.filter(x => x.l === ledSel), x => x.a); run += a; return `<tr><td>${esc(niceDate(e.date))}</td><td><span class="vchip" style="--c:${(VTYPES[e.type] || VTYPES.Journal)[1]}">${esc(e.type)}</span> ${esc(e.no)}</td><td class="mut">${esc(e.party || '')} ${esc(e.note || '')}</td><td class="r">${a > 0 ? inr(a, 1) : ''}</td><td class="r">${a < 0 ? inr(-a, 1) : ''}</td><td class="r">${bal(run)}</td></tr>`; }).join('')}</tbody></table></div></div>`; }
+  $('#page').innerHTML = `<div class="row" style="margin-bottom:14px"><span class="mut">Financial year</span>${f}<span class="sp"></span><button class="btn" id="nled">${ic('plus')} New ledger</button></div>
+   <div class="kpis" style="margin-bottom:16px"><div class="kpi c1"><div class="l">Cash in hand</div><div class="v">${inr(B.Cash || 0)}</div></div><div class="kpi c2"><div class="l">Bank and UPI</div><div class="v">${inr(B.Bank || 0)}</div></div><div class="kpi c3"><div class="l">Customers owe you</div><div class="v">${inr(sum(custDue, billDue))}</div><div class="s">${custDue.length} bills</div></div><div class="kpi c4"><div class="l">You owe suppliers</div><div class="v">${inr(sum(supDue, purDue))}</div><div class="s">${supDue.length} bills</div></div></div>
+   <div class="grid g21"><div>${stmt || `<div class="grid g2"><div class="card"><h2>Customers who owe you</h2>${custDue.map(b => `<div class="row" style="padding:7px 0;border-bottom:1px solid #f1efea"><span><b>${esc(b.customer)}</b> <span class="mut sm">${esc(b.no)} · ${esc(niceDate(b.date))}</span></span><span class="sp"></span><b>${inr(billDue(b))}</b>${HOME ? '' : `<button class="btn s" data-rcv="${esc(b.no)}">Receive</button>`}</div>`).join('') || '<div class="empty">Nobody owes you.</div>'}</div>
+     <div class="card"><h2>Suppliers you owe</h2>${supDue.map(p => `<div class="row" style="padding:7px 0;border-bottom:1px solid #f1efea"><span><b>${esc(p.supplier)}</b> <span class="mut sm">${esc(p.invNo || p.no)} · ${esc(niceDate(p.date))}</span></span><span class="sp"></span><b>${inr(purDue(p))}</b>${HOME ? '' : `<button class="btn s" data-pay="${esc(p.no)}">Pay</button>`}</div>`).join('') || '<div class="empty">You owe nobody.</div>'}</div></div>`}</div>
+   <div class="card"><h2>All ledgers</h2><div class="tw" style="max-height:66vh">${Object.entries(grp).map(([g, ls]) => `<div class="lgrp">${esc(g)}</div>${ls.map(l => `<button class="lrow ${l === ledSel ? 'on' : ''}" data-led="${esc(l)}"><span>${esc(l)}</span>${bal(B[l] || 0)}</button>`).join('')}`).join('')}</div>${ledSel ? '<button class="btn s" id="lback" style="margin-top:10px">Back to dues</button>' : ''}</div></div>`;
+  $('#lfy').onchange = e => { accFy = e.target.value; V.ledgers(); };
+  $$('[data-led]').forEach(b => b.onclick = () => { ledSel = b.dataset.led; V.ledgers(); });
+  if ($('#lback')) $('#lback').onclick = () => { ledSel = null; V.ledgers(); };
+  $$('[data-rcv]').forEach(b => b.onclick = () => { const s = S.sales.find(x => x.no === b.dataset.rcv); voucherForm('Receipt', { party: custL(s), amount: billDue(s), against: s.no }); });
+  $$('[data-pay]').forEach(b => b.onclick = () => { const p = S.purchases.find(x => x.no === b.dataset.pay); voucherForm('Payment', { party: supL(p), amount: purDue(p), against: p.no }); });
+  $('#nled').onclick = () => modal({ title: 'New ledger', body: `<label class="f">Name<input class="in" id="nl" placeholder="For example: Expense: Packing material, Furniture and fittings, Supplier: Kolkata Crockery"></label><p class="mut sm">Start with “Customer: ”, “Supplier: ” or “Expense: ” to put it in that group.</p>`, foot: '<button class="btn" data-close>Cancel</button><button class="btn pri" id="nlok">Add</button>', onOpen: () => { $('#nl').focus(); $('#nlok').onclick = () => { const n = $('#nl').value.trim(); if (!n) return; S.settings.ledgers = S.settings.ledgers || []; if (!S.settings.ledgers.includes(n)) S.settings.ledgers.push(n); log('New ledger ' + n); save(); closeModal(); ledSel = n; V.ledgers(); }; } });
+  if ($('#lx')) $('#lx').onclick = () => { const rows = E.filter(e => e.date >= from && e.date <= to && e.lines.some(x => x.l === ledSel)); excel(`ledger-${ledSel.replace(/[^\w]+/g, '-')}-${accFy}.xlsx`, { Ledger: [['Date', 'Type', 'Number', 'Details', 'Debit', 'Credit'], ...rows.map(e => { const a = sum(e.lines.filter(x => x.l === ledSel), x => x.a); return [e.date, e.type, e.no, (e.party || '') + ' ' + (e.note || ''), a > 0 ? r2(a) : '', a < 0 ? r2(-a) : '']; })] }); };
+};
+// ----- trial balance, profit and loss, balance sheet -----
+let bookTab = 'pl';
 V.books = () => {
-  const st = S.settings, [from, to, fy] = fyOf(today());
-  const inFy = a => a.filter(x => x.date >= from && x.date <= to);
-  const sales = sum(inFy(S.sales), 'taxable') - sum(inFy(S.returns), 'taxable');
-  const purch = sum(inFy(S.purchases), 'taxable');
-  const stockVal = sum(S.items, i => i.stock * i.cost / (1 + i.gst / 100));
-  const openStock = +(st.openStock || 0);
-  const gross = sales - (openStock + purch - stockVal);
-  const exps = inFy(S.expenses); const exp = sum(exps, 'amount');
-  const profit = gross - exp;
-  const gstDue = sum(S.sales, 'tax') - sum(S.returns, 'tax') - sum(S.purchases, 'tax');
-  const debtors = sum(S.sales.filter(b => b.mode === 'Credit' && !b.paid), 'total');
-  const creditors = sum(S.purchases.filter(p => !p.paid), 'total');
-  const cash = st.cash0 + sum(S.sales.filter(b => b.mode !== 'Credit' || b.paid), 'total') - sum(S.returns, 'total') - sum(S.purchases.filter(p => p.paid), 'total') - sum(S.expenses, 'amount');
-  const assets = [['Closing stock (at cost, before GST)', stockVal], ['Cash and bank', cash], ['Money customers owe you', debtors]];
-  if (gstDue < 0) assets.push(['GST input credit carried forward', -gstDue]);
-  const liab = [['Owner capital', st.capital], ['Profit this year', profit], ['Money you owe suppliers', creditors]];
-  if (gstDue > 0) liab.push(['GST payable', gstDue]);
-  const A = sum(assets, a => a[1]), Lb = sum(liab, a => a[1]);
-  if (Math.abs(A - Lb) > 1) assets.push([Lb > A ? 'Other assets (furniture, computer, deposits)' : 'Difference for CA to check', Lb - A]);
-  const T = (rows, tot) => `${rows.map(r => `<div class="row" style="padding:8px 0;border-bottom:1px solid #f1efea"><span>${esc(r[0])}</span><span class="sp"></span><span class="num">${inr(r[1])}</span></div>`).join('')}<div class="row" style="padding:10px 0"><b>Total</b><span class="sp"></span><b class="num">${inr(tot)}</b></div>`;
-  const pl = [['Sales less returns (before GST)', sales], ['Opening stock', -openStock], ['Purchases (before GST)', -purch], ['Closing stock', stockVal], ['Gross profit', gross], ['Expenses', -exp]];
-  $('#page').innerHTML = `<div class="kpis"><div class="kpi hi"><div class="l">Net profit, financial year ${fy}</div><div class="v">${inr(profit)}</div><div class="s">${sales ? Math.round(profit / sales * 100) + '% of sales' : ''}</div></div><div class="kpi"><div class="l">Gross profit</div><div class="v">${inr(gross)}</div></div><div class="kpi"><div class="l">Customers owe you</div><div class="v">${inr(debtors)}</div></div><div class="kpi"><div class="l">You owe suppliers</div><div class="v">${inr(creditors)}</div></div></div>
-  <div class="grid g2" style="margin-top:18px"><div class="card"><h2>Profit and loss</h2>${T(pl, profit)}</div>
-   <div class="card"><h2>Balance sheet</h2><h3 class="mut" style="margin-top:6px">What the business owns</h3>${T(assets, Lb)}<h3 class="mut" style="margin-top:10px">Where the money came from</h3>${T(liab, Lb)}</div></div>
-  <div class="card" style="margin-top:18px"><div class="hd"><h2>Starting figures</h2><button class="btn pri" id="bx">${ic('download')} Excel for CA</button></div><p class="mut sm">Fill these once when you open. Your CA will add depreciation and bank details before filing the ITR.</p>
-   <div class="form"><label class="f">Owner capital put in (₹)<input class="in" id="bc" value="${st.capital}"></label><label class="f">Cash and bank at start (₹)<input class="in" id="bk" value="${st.cash0}"></label><label class="f">Opening stock value (₹, before GST)<input class="in" id="bo" value="${st.openStock}"></label></div></div>`;
-  [['bc', 'capital'], ['bk', 'cash0'], ['bo', 'openStock']].forEach(([i, k]) => $('#' + i).onchange = e => { st[k] = +e.target.value || 0; log('Changed starting figure: ' + k); save(); V.books(); });
-  $('#bx').onclick = () => excel(`balance-sheet-${fy}.xlsx`, { 'Profit and loss': [['Item', 'Amount'], ...pl.map(r => [r[0], r2(r[1])]), ['Net profit', r2(profit)]], 'Balance sheet': [['Assets', 'Amount'], ...assets.map(a => [a[0], r2(a[1])]), ['Total', r2(Lb)], [], ['Liabilities and capital', 'Amount'], ...liab.map(a => [a[0], r2(a[1])]), ['Total', r2(Lb)]], Expenses: [['Date', 'Head', 'Amount', 'Paid by', 'Note'], ...exps.map(e => [e.date, e.head, e.amount, e.mode, e.note || ''])] });
+  const st = S.settings, f = fyPick('bfy'), A = accounts(accFy);
+  const amt = v => inr(v, 1);
+  const tb = Object.entries(A.all).filter(([, v]) => Math.abs(v) > 0.004).sort((a, b) => groupOf(a[0]).localeCompare(groupOf(b[0])) || a[0].localeCompare(b[0]));
+  const tbD = sum(tb.filter(r => r[1] > 0), r => r[1]), tbC = -sum(tb.filter(r => r[1] < 0), r => r[1]);
+  const inc = A.plRows.filter(r => r[1] < 0).map(([l, v]) => [l, -v]), exp = A.plRows.filter(r => r[1] > 0);
+  const assets = A.bsRows.filter(r => r[1] > 0).map(([l, v]) => [l, v]); assets.push(['Closing stock (at cost, before GST)', A.closeStk]);
+  const liab = A.bsRows.filter(r => r[1] < 0).map(([l, v]) => [l, -v]); liab.push(['Profit of earlier years', A.earlier], ['Profit this year', A.profit]);
+  const TA = sum(assets, r => r[1]), TL = sum(liab, r => r[1]), ok = Math.abs(TA - TL) < 1 && Math.abs(tbD - tbC) < 1;
+  const list = (rows, t, cls) => `${rows.map(([l, v]) => `<div class="brow"><span>${esc(l)}</span><span class="num ${v < 0 ? 'neg' : ''}">${amt(v)}</span></div>`).join('')}<div class="brow tot ${cls || ''}"><b>Total</b><b class="num">${amt(t)}</b></div>`;
+  const gross = sum(A.plRows.filter(([l]) => ['Sales', 'Purchases'].includes(groupOf(l))), r => -r[1]) - A.openStk + A.closeStk;
+  $('#page').innerHTML = `<div class="row" style="margin-bottom:14px"><span class="mut">Financial year</span>${f}<div class="seg">${[['pl', 'Profit & loss'], ['bs', 'Balance sheet'], ['tb', 'Trial balance'], ['set', 'Starting figures']].map(([k, l]) => `<button class="${k === bookTab ? 'on' : ''}" data-bt="${k}">${l}</button>`).join('')}</div><span class="sp"></span>${ok ? '<span class="tag ok">Books balance</span>' : '<span class="tag bad">Books do not balance, please tell me</span>'}<button class="btn pri" id="bx">${ic('download')} Excel for CA</button></div>
+   <div class="kpis" style="margin-bottom:16px"><div class="kpi c1"><div class="l">Net profit ${accFy}</div><div class="v">${inr(A.profit)}</div></div><div class="kpi c2"><div class="l">Gross profit</div><div class="v">${inr(gross)}</div></div><div class="kpi c3"><div class="l">Closing stock</div><div class="v">${inr(A.closeStk)}</div></div><div class="kpi c4"><div class="l">Cash + bank</div><div class="v">${inr((A.all.Cash || 0) + (A.all.Bank || 0))}</div></div></div>
+   <div id="bbody"></div>`;
+  const body = {
+    pl: () => `<div class="grid g2"><div class="card bcard"><h2>Expenses side</h2><div class="brow"><span>Opening stock</span><span class="num">${amt(A.openStk)}</span></div>${list(exp, A.openStk + sum(exp, r => r[1]) + Math.max(0, A.profit), 'x')}${A.profit >= 0 ? `<div class="brow good"><b>Net profit</b><b class="num">${amt(A.profit)}</b></div>` : ''}</div>
+      <div class="card bcard"><h2>Income side</h2>${list([...inc, ['Closing stock', A.closeStk]], sum(inc, r => r[1]) + A.closeStk + Math.max(0, -A.profit))}${A.profit < 0 ? `<div class="brow badrow"><b>Net loss</b><b class="num">${amt(-A.profit)}</b></div>` : ''}</div></div>`,
+    bs: () => `<div class="grid g2"><div class="card bcard"><h2>Capital and liabilities</h2>${list(liab, TL)}</div><div class="card bcard"><h2>Assets</h2>${list(assets, TA)}</div></div>`,
+    tb: () => `<div class="card"><h2>Trial balance up to ${esc(niceDate(A.to))}</h2><div class="tw"><table class="tbl"><thead><tr><th>Ledger</th><th>Group</th><th class="r">Debit</th><th class="r">Credit</th></tr></thead><tbody>${tb.map(([l, v]) => `<tr><td>${esc(l)}</td><td class="mut">${esc(groupOf(l))}</td><td class="r">${v > 0 ? amt(v) : ''}</td><td class="r">${v < 0 ? amt(-v) : ''}</td></tr>`).join('')}<tr><td colspan="2"><b>Total</b></td><td class="r"><b>${amt(tbD)}</b></td><td class="r"><b>${amt(tbC)}</b></td></tr></tbody></table></div></div>`,
+    set: () => `<div class="card"><h2>Starting figures</h2><p class="mut sm">Fill these once, as on the day the shop opened.</p><div class="form" style="grid-template-columns:repeat(3,1fr);margin-top:10px">
+      <label class="f">Cash in hand at start (₹)<input class="in" id="bk" value="${+st.cash0 || 0}"></label><label class="f">Money in bank at start (₹)<input class="in" id="bb" value="${+st.bank0 || 0}"></label><label class="f">Stock value at start, at cost before GST (₹)<input class="in" id="bo" value="${+st.openStock || 0}"></label><label class="f">Start date<input class="in" type="date" id="bsd" value="${st.startDate || ''}"></label></div>
+      <h2 style="margin-top:20px">Lock a year</h2><p class="mut sm">After your CA files the returns, lock the year so nothing before that date can be changed by mistake.</p><div class="row" style="margin-top:8px"><label class="f">Locked up to<input class="in" type="date" id="blk" value="${st.lockUpto || ''}"></label></div></div>`
+  };
+  $('#bbody').innerHTML = body[bookTab]();
+  $('#bfy').onchange = e => { accFy = e.target.value; V.books(); };
+  $$('[data-bt]').forEach(b => b.onclick = () => { bookTab = b.dataset.bt; V.books(); });
+  if (bookTab === 'set') { [['bk', 'cash0'], ['bb', 'bank0'], ['bo', 'openStock']].forEach(([i, k]) => $('#' + i).onchange = e => { if (HOME) return toast('Change starting figures on the shop laptop', 'bad'); st[k] = +e.target.value || 0; st.capital = (+st.cash0 || 0) + (+st.bank0 || 0) + (+st.openStock || 0); log('Changed starting figure: ' + k); save(); V.books(); });
+    $('#bsd').onchange = e => { st.startDate = e.target.value; save(); V.books(); };
+    $('#blk').onchange = e => { if (HOME) return; ownerCheck('Lock the books', () => { st.lockUpto = e.target.value; log('Books locked up to ' + (st.lockUpto || 'nothing')); save(); V.books(); }); }; }
+  $('#bx').onclick = () => excel(`accounts-${accFy}.xlsx`, { 'Profit and loss': [['Item', 'Amount'], ['Opening stock', A.openStk], ...exp.map(r => [r[0], r2(r[1])]), ...inc.map(r => [r[0], -r2(r[1])]), ['Closing stock', -A.closeStk], ['Net profit', A.profit]],
+    'Balance sheet': [['Capital and liabilities', 'Amount'], ...liab.map(r => [r[0], r2(r[1])]), ['Total', r2(TL)], [], ['Assets', 'Amount'], ...assets.map(r => [r[0], r2(r[1])]), ['Total', r2(TA)]],
+    'Trial balance': [['Ledger', 'Group', 'Debit', 'Credit'], ...tb.map(([l, v]) => [l, groupOf(l), v > 0 ? r2(v) : '', v < 0 ? r2(-v) : '']), ['Total', '', r2(tbD), r2(tbC)]],
+    'Day book': [['Date', 'Type', 'Number', 'Party', 'Details', 'Ledger', 'Debit', 'Credit'], ...A.E.filter(e => e.date >= A.from && e.date <= A.to).flatMap(e => e.lines.map(x => [e.date, e.type, e.no, e.party, e.note, x.l, x.a > 0 ? x.a : '', x.a < 0 ? -x.a : '']))] });
 };
 
 // ----- expenses -----
@@ -1418,7 +1589,7 @@ function brokenScreen(list) {
   plainScreen(`<h1>Your shop file could not be opened</h1><p class="mut">Nothing has been changed or deleted. Choose the newest backup below to carry on. The broken file stays in the data folder.</p>
    <div class="card" style="margin-top:16px">${list.length ? list.map(n => `<div class="row" style="padding:8px 0;border-bottom:1px solid #f1efea"><b>${esc(n.replace(/^shop-data-|\.sce$/g, '').replace(/^before-restore-(\d+)$/, (_, x) => 'Before a restore, ' + new Date(+x).toLocaleString('en-IN')))}</b><span class="sp"></span><button class="btn s pri" data-bk="${esc(n)}">Use this backup</button></div>`).join('') : '<p>No daily backups on this laptop.</p>'}
    <div class="row" style="margin-top:14px"><button class="btn" id="bpen">Restore from pen drive</button></div></div>`);
-  const use = t => { S = JSON.parse(t); for (const k of ['expenses', 'closings', 'adjustments', 'cart']) S[k] = S[k] || []; flush().then(() => { log('Restored after the shop file could not be opened'); render(); toast('Backup restored'); }); };
+  const use = t => { S = JSON.parse(t); for (const k of ['expenses', 'closings', 'adjustments', 'cart', 'vouchers']) S[k] = S[k] || []; flush().then(() => { log('Restored after the shop file could not be opened'); render(); toast('Backup restored'); }); };
   $$('[data-bk]').forEach(b => b.onclick = async () => { const t = await API.openDaily(b.dataset.bk); if (t) use(t); else toast('That backup could not be opened either. Try an older one.', 'bad'); });
   $('#bpen').onclick = async () => { const t = await restoreFromFile(); if (t) use(t); };
 }
@@ -1515,6 +1686,7 @@ function cloudRecords() {
   S.att.forEach(a => { const { pics, ...r } = a; add('att', a.staff + '|' + a.date, { ...r, picSlots: Object.keys(pics || {}) }); });
   S.expenses.forEach(e => add('expense', e.rid, e)); S.adjustments.forEach(e => add('adjust', e.rid, e));
   S.closings.forEach(c => add('closing', c.date, c));
+  (S.vouchers || []).forEach(v => add('voucher', v.rid || v.no, v));
   S.log.slice(0, 1500).forEach(l => add('log', l.t + '|' + fnv(l.u + l.m), l));
   Object.values(S.summaries || {}).forEach(s => add('summary', s.date, s));
   const { ownerPin, camId, ...st } = S.settings; add('settings', 'shop', st);
@@ -1586,6 +1758,7 @@ function applyCmd(kind, d) {
       return 'Saved';
     }
     if (kind === 'paid') { const s = S.sales.find(x => x.no === d.no); if (!s) throw new Error('bill not found'); s.paid = true; s.paidOn = today(); log(`Credit bill ${s.no} marked paid`); return 'Marked paid'; }
+    if (kind === 'voucher') { if (locked(d.date)) throw new Error('that year is locked'); const v = saveVoucher({ ...d, by: by.name }); return v.type + ' ' + v.no + ' saved'; }
     if (kind === 'note') { S.settings.staffNote = String(d.text || '').slice(0, 200); log('Message for staff: ' + (S.settings.staffNote || '(removed)')); return 'Message shown to staff'; }
     throw new Error('unknown request');
   } finally { user = who; save(); }
@@ -1706,7 +1879,7 @@ function drawOnline() {
         if (CLOUD.mode === 'replace') {
           $('#cmsg').textContent = 'Bringing your shop back…';
           const x = JSON.parse(await cloudRestoreText()); if (!x.settings || !x.items) throw new Error('The online backup is not valid');
-          S = x; for (const k of ['expenses', 'closings', 'adjustments', 'cart']) S[k] = S[k] || []; CLOUD.mode = 'shop'; await cloudSave(); await flush(); log('Shop brought back from the online backup on a new laptop'); reloadApp(); return;
+          S = x; for (const k of ['expenses', 'closings', 'adjustments', 'cart', 'vouchers']) S[k] = S[k] || []; CLOUD.mode = 'shop'; await cloudSave(); await flush(); log('Shop brought back from the online backup on a new laptop'); reloadApp(); return;
         }
       }
       catch (e) { $('#cmsg').textContent = friendly(e); $('#cgo').disabled = false; CLOUD.refresh = ''; await cloudSave(); return; }
@@ -1744,14 +1917,14 @@ function drawOnline() {
     }, true));
   }
 }
-function cmdText(c) { const d = c.data || {}; return { item: d.isNew ? 'Add item ' + d.name : 'Change ' + (d.name || 'item') + (d.price !== undefined ? ' price ' + inr(d.price) : ''), stock: `Stock ${d.qty > 0 ? '+' : ''}${d.qty} ${d.name || ''}`, expense: `Expense ${d.head} ${inr(+d.amount || 0)}`, staff: (d.pin ? 'New PIN' : d.left ? 'Block' : 'Allow') + ' ' + (d.name || 'staff'), paid: 'Mark paid ' + (d.no || ''), note: 'Message: ' + (d.text || '(removed)') }[c.kind] || c.kind; }
+function cmdText(c) { const d = c.data || {}; return { item: d.isNew ? 'Add item ' + d.name : 'Change ' + (d.name || 'item') + (d.price !== undefined ? ' price ' + inr(d.price) : ''), stock: `Stock ${d.qty > 0 ? '+' : ''}${d.qty} ${d.name || ''}`, expense: `Expense ${d.head} ${inr(+d.amount || 0)}`, staff: (d.pin ? 'New PIN' : d.left ? 'Block' : 'Allow') + ' ' + (d.name || 'staff'), paid: 'Mark paid ' + (d.no || ''), voucher: (d.type || 'Voucher') + ' ' + inr(+d.amount || 0) + (d.party ? ' · ' + d.party : ''), note: 'Message: ' + (d.text || '(removed)') }[c.kind] || c.kind; }
 // Home laptop: rebuild the shop from the online copy.
 function homeBuild() {
   const st = blank(), by = k => Object.entries(HREC).filter(([key]) => key.startsWith(k + '|')).map(([, v]) => v);
   Object.assign(st.settings, by('settings')[0] || {}); const meta = by('meta')[0] || {};
   st.items = by('item'); st.staff = by('staff'); st.sales = by('sale').sort((a, b) => a.no < b.no ? -1 : 1); st.returns = by('return').sort((a, b) => a.no < b.no ? -1 : 1);
   st.purchases = by('purchase').sort((a, b) => a.no < b.no ? -1 : 1); st.att = by('att').sort((a, b) => a.date < b.date ? -1 : 1); st.expenses = by('expense').sort((a, b) => a.date < b.date ? -1 : 1);
-  st.adjustments = by('adjust'); st.closings = by('closing').sort((a, b) => a.date < b.date ? -1 : 1); st.log = by('log').sort((a, b) => a.t < b.t ? 1 : -1);
+  st.adjustments = by('adjust'); st.vouchers = by('voucher').sort((a, b) => a.at < b.at ? -1 : 1); st.closings = by('closing').sort((a, b) => a.date < b.date ? -1 : 1); st.log = by('log').sort((a, b) => a.t < b.t ? 1 : -1);
   st.summaries = Object.fromEntries(by('summary').map(s => [s.date, s])); st.seq = meta.seq || st.seq; st.sample = !!meta.sample;
   st.settings.ownerPin = 'home'; st.settings.tourDone = true; return st;
 }
@@ -1804,10 +1977,10 @@ async function cloudStart() {
   try { S = text ? JSON.parse(text) : null; } catch (e) { S = null; }
   if (st0 && st0.broken) return brokenScreen(st0.backups || []);
   if (!S || !S.settings) S = blank();
-  for (const k of ['expenses', 'closings', 'adjustments', 'cart']) S[k] = S[k] || [];
+  for (const k of ['expenses', 'closings', 'adjustments', 'cart', 'vouchers']) S[k] = S[k] || [];
   if (S.settings.website === undefined) Object.assign(S.settings, { website: 'sushree.org', instagram: '', facebook: '', whatsapp: '', email: '' });
   if (!S.settings.cats) { S.settings.cats = DEFAULT_CATS.map(c => ({ ...c })); for (const i of S.items) if (!S.settings.cats.some(c => c.name === i.cat)) S.settings.cats.push({ name: i.cat, hsn: i.hsn, gst: i.gst, icon: 'box', bg: '#eeeeea', fg: '#555b63' }); }
-  window.__shop = { get S() { return S; }, render, embed, packEmb, matchItems, cloudSync, cloudSt, makeSummary, afterDayClose }; // used by the automatic tests
+  window.__shop = { get S() { return S; }, render, embed, packEmb, matchItems, cloudSync, cloudSt, makeSummary, afterDayClose, accounts, postings, mkBill, saveVoucher }; // used by the automatic tests
   render();
 })();
 }
