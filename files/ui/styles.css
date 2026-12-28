@@ -313,3 +313,18 @@ textarea.in{resize:vertical;min-height:70px;padding-top:8px;font:inherit}
 .camempty{text-align:center;padding:40px}.camempty svg{color:#6b5fd8}
 .grid2{display:grid;grid-template-columns:3fr 2fr;gap:16px}
 @media (max-width:1100px){.grid2{grid-template-columns:1fr}}
+/* enquiries + marketing */
+.enqlist{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.enq{display:flex;gap:12px;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:14px;border:1px solid var(--line);border-left:5px solid #3b5bfd;background:#fff}
+.enq.due{border-left-color:#e37400;background:linear-gradient(90deg,#fff6ea,#fff 40%)}
+.enq.won{border-left-color:#0f9d58}.enq.lost{border-left-color:#b9bdcc;opacity:.75}
+.enqm{display:flex;flex-direction:column;gap:3px;min-width:0}
+.enqb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.btn.wa{background:#25d366;border-color:#25d366;color:#fff;text-decoration:none}
+.btn.wa:hover{filter:brightness(1.05)}
+.mktpl{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.mktpl .vchip{cursor:pointer;border-width:1px;padding:5px 12px;font-size:13px}
+.qrep{display:grid;grid-template-columns:70px 1fr auto;gap:10px;align-items:start;padding:9px 0;border-bottom:1px solid #f0f1f7;font-size:13.5px}
+.qrep b{color:#6b5fd8}
+.mkstep{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;padding:12px;border-radius:12px;background:linear-gradient(90deg,#e8fbf3,#fff)}
+.mkstep div{flex:1}

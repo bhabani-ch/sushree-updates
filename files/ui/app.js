@@ -104,7 +104,7 @@ const logo = (sz = 38) => S?.settings?.logo ? `<img src="${S.settings.logo}" alt
 // ---------- data ----------
 let S = null;
 const blank = () => ({
-  ver: 1, items: [], staff: [], sales: [], purchases: [], returns: [], att: [], log: [], expenses: [], closings: [], adjustments: [], vouchers: [],
+  ver: 1, items: [], staff: [], sales: [], purchases: [], returns: [], att: [], log: [], expenses: [], closings: [], adjustments: [], vouchers: [], enquiries: [], contacts: [],
   seq: { inv: 1, pur: 1, ret: 1 }, cart: [],
   settings: { cats: DEFAULT_CATS.map(c => ({ ...c })), shop: 'Sushree Ceramics', address: '', phone: '', gstin: '', state: 'Odisha', ownerName: 'Owner', ownerPin: '', maxDisc: 5, capital: 0, cash0: 0, openStock: 0, footer: 'Thank you! Goods once sold can be returned within 7 days with the bill.', website: 'sushree.org', instagram: '', facebook: '', whatsapp: '', email: '' }
 });
@@ -225,7 +225,7 @@ function ownerCheck(reason, fn) {
 
 const NAV = [
   ['Shop floor', [['pos', 'New bill', 'cart', 'all', 'F2'], ['bills', 'Bills', 'receipt', 'all'], ['returns', 'Returns', 'ret', 'all'], ['att', 'Attendance', 'clock', 'all'], ['close', 'Day close', 'wallet', 'all']]],
-  ['Owner', [['dash', 'Dashboard', 'home', 'owner'], ['items', 'Items', 'box', 'owner'], ['labels', 'Labels', 'tag', 'owner'], ['quote', 'Budget list', 'bag', 'owner'], ['purchase', 'Purchases', 'truck', 'owner'], ['stock', 'Stock report', 'chart', 'owner'], ['summary', 'Daily summary', 'sun', 'owner'], ['cctv', 'CCTV live', 'camera', 'owner']]],
+  ['Owner', [['dash', 'Dashboard', 'home', 'owner'], ['items', 'Items', 'box', 'owner'], ['labels', 'Labels', 'tag', 'owner'], ['quote', 'Budget list', 'bag', 'owner'], ['purchase', 'Purchases', 'truck', 'owner'], ['stock', 'Stock report', 'chart', 'owner'], ['summary', 'Daily summary', 'sun', 'owner'], ['enquiries', 'Enquiries', 'help', 'owner'], ['market', 'Marketing list', 'user', 'owner'], ['cctv', 'CCTV live', 'camera', 'owner']]],
   ['Accounts', [['gst', 'GST files', 'file', 'owner'], ['vouchers', 'Vouchers & day book', 'edit', 'owner'], ['ledgers', 'Ledgers & dues', 'list', 'owner'], ['books', 'Profit & balance sheet', 'scale', 'owner'], ['expenses', 'Expenses', 'wallet', 'owner'], ['audit', 'Activity log', 'list', 'owner'], ['design', 'Bill design', 'receipt', 'owner'], ['online', 'Online and home', 'up', 'owner'], ['settings', 'Settings', 'gear', 'owner']]]
 ];
 const HOME_HIDE = ['pos', 'returns', 'labels', 'purchase', 'design', 'settings', 'close'];
@@ -399,7 +399,7 @@ V.dash = () => {
 };
 
 // ----- POS -----
-let posCat = 'All', payMode = 'Cash', cust = { name: '', phone: '', gstin: '' };
+let posCat = 'All', payMode = 'Cash', cust = { name: '', phone: '', gstin: '', optIn: false };
 V.pos = () => {
   const c = calc(S.cart);
   const cats = ['All', ...new Set(S.items.map(i => i.cat))];
@@ -439,8 +439,8 @@ V.pos = () => {
       onOpen: () => { const f = () => Math.ceil((+$('#sqa').value || 0) * 1.05 / it.sqftPerBox); $('#sqa').oninput = () => $('#sqr').textContent = `${f()} boxes needed`; $('#sqok').onclick = () => { if (f() > 0) { l.qty = f(); save(); closeModal(); V.pos(); } }; $('#sqa').focus(); } }); });
   $$('[data-pay]').forEach(b => b.onclick = () => { payMode = b.dataset.pay; V.pos(); });
   if ($('#clr')) $('#clr').onclick = () => ask('Clear this bill?', 'All items in the current bill will be removed.', 'Clear', () => { S.cart = []; save(); V.pos(); });
-  $('#custb').onclick = () => modal({ title: 'Customer details', body: `<div class="form" style="grid-template-columns:1fr 1fr"><label class="f">Name<input class="in" id="cn" value="${esc(cust.name)}"></label><label class="f">Phone<input class="in" id="cp" value="${esc(cust.phone)}" inputmode="tel"></label><label class="f" style="grid-column:1/-1">GSTIN, for a business customer who wants a GST bill<input class="in" id="cg" value="${esc(cust.gstin)}" placeholder="Leave empty for normal customers"></label></div>${payMode === 'Credit' ? '<p class="mut sm">A name and phone are required for credit sales.</p>' : ''}`,
-    foot: `<button class="btn" data-close>Cancel</button><button class="btn pri" id="cok">Done</button>`, onOpen: () => { $('#cn').focus(); $('#cok').onclick = () => { const g = $('#cg').value.trim().toUpperCase(); if (g && !/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/.test(g)) return toast('That GSTIN does not look right. It should have 15 characters.', 'bad'); cust = { name: $('#cn').value.trim(), phone: $('#cp').value.trim(), gstin: g }; closeModal(); V.pos(); }; } });
+  $('#custb').onclick = () => modal({ title: 'Customer details', body: `<div class="form" style="grid-template-columns:1fr 1fr"><label class="f">Name<input class="in" id="cn" value="${esc(cust.name)}"></label><label class="f">Phone<input class="in" id="cp" value="${esc(cust.phone)}" inputmode="tel"></label><label class="f" style="grid-column:1/-1">GSTIN, for a business customer who wants a GST bill<input class="in" id="cg" value="${esc(cust.gstin)}" placeholder="Leave empty for normal customers"></label></div><label class="chk" style="margin-top:8px"><input type="checkbox" id="coy" ${cust.optIn ? 'checked' : ''}> Customer agrees to get offers and new stock news on WhatsApp</label>${payMode === 'Credit' ? '<p class="mut sm">A name and phone are required for credit sales.</p>' : ''}`,
+    foot: `<button class="btn" data-close>Cancel</button><button class="btn pri" id="cok">Done</button>`, onOpen: () => { $('#cn').focus(); $('#cok').onclick = () => { const g = $('#cg').value.trim().toUpperCase(); if (g && !/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/.test(g)) return toast('That GSTIN does not look right. It should have 15 characters.', 'bad'); cust = { name: $('#cn').value.trim(), phone: $('#cp').value.trim(), gstin: g, optIn: $('#coy').checked }; closeModal(); V.pos(); }; } });
   $('#pay').onclick = checkout;
   $('#camsell').onclick = () => cameraSell(add);
   V.pos.cam = () => cameraSell(add);
@@ -471,7 +471,9 @@ function checkout() {
   if (payMode === 'Credit' && (!cust.name || !cust.phone)) return toast('Add customer name and phone for a credit sale', 'bad'), $('#custb').click();
   const b = mkBill('INV', S.cart, { customer: cust.name || 'Walk-in customer', phone: cust.phone, gstin: cust.gstin, mode: payMode, paid: payMode !== 'Credit', by: user.name, ...upx });
   b.lines.forEach(l => { const it = item(l.id); it.stock -= l.qty; l.batch = it.batch || ''; l.cost = it.cost; });
-  S.sales.push(b); S.cart = []; cust = { name: '', phone: '', gstin: '' }; payMode = 'Cash';
+  if (cust.phone && cust.optIn) contactSave({ phone: cust.phone, name: cust.name, optIn: true, src: 'Bill' });
+  enqAutoClose(b);
+  S.sales.push(b); S.cart = []; cust = { name: '', phone: '', gstin: '', optIn: false }; payMode = 'Cash';
   log(`Bill ${b.no} for ${inr(b.total)} (${b.mode})`);
   const lw = b.lines.map(l => item(l.id)).filter(i => i.stock <= i.reorder);
   if (lw.length) log('Re-order alert: ' + lw.map(i => i.name).join(', '));
@@ -1498,7 +1500,7 @@ function camStatus(txt, cls) { const e = $('#camst'); if (e) { e.className = 'ta
 // ---- shop side: answer a request from home ----
 function camShopStart() {
   clearInterval(camShopT); camShopT = null;
-  if (HOME || !API || !API.cctvSnap || !CLOUD || CLOUD.mode !== 'shop' || !S.settings.cctvOn) return;
+  if (HOME || !API || !API.cctvSnap || !CLOUD || CLOUD.mode !== 'shop' || !S || !S.settings || !S.settings.cctvOn) return;
   camShopT = setInterval(camShopPoll, 5000);
 }
 async function camShopPoll() {
@@ -1646,6 +1648,123 @@ V.cctv = () => {
     if (cfg.ip && API) show(camList().length ? camList() : camsNow());
   });
 };
+
+// ----- enquiries and marketing list -----
+const ENQ_SRC = ['Walk-in', 'Phone call', 'WhatsApp', 'Instagram', 'Facebook', 'Website', 'Amazon / Flipkart / Meesho', 'IndiaMART', 'Friend told them', 'Other'];
+const phone10 = p => String(p || '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '').slice(-10);
+const waLink = (p, text) => `https://wa.me/91${phone10(p)}${text ? '?text=' + encodeURIComponent(text) : ''}`;
+const addDays = (d, n) => dstr(new Date(new Date(d + 'T12:00').getTime() + n * 864e5));
+const fillMsg = (tpl, c) => String(tpl).replace(/\{name\}/g, (c.name || '').split(' ')[0] || 'there').replace(/\{shop\}/g, S.settings.shop || '').replace(/\{links\}/g, socialLine() || '').replace(/\{map\}/g, S.settings.mapLink || '');
+function contactSave(c) {
+  // a customer on the marketing list; only with their "yes"
+  const p = phone10(c.phone); if (p.length !== 10) return null;
+  S.contacts = S.contacts || [];
+  let x = S.contacts.find(k => k.phone === p);
+  if (!x) { x = { phone: p, name: c.name || '', since: today(), src: c.src || 'Shop' }; S.contacts.push(x); }
+  if (c.name && !x.name) x.name = c.name;
+  if (c.optIn === true) { x.optIn = true; x.optAt = x.optAt || today(); delete x.optOut; }
+  if (c.optIn === false) { x.optIn = false; x.optOut = today(); }
+  return x;
+}
+function contactsView() {
+  // marketing list = people who said yes, with what they bought from the bills
+  const by = {}; for (const b of S.sales) { const p = phone10(b.phone); if (p.length !== 10) continue; const r = by[p] = by[p] || { bills: 0, spent: 0, last: '', cats: new Set() }; r.bills++; r.spent += b.total; if (b.date > r.last) r.last = b.date; b.lines.forEach(l => { const it = item(l.id); if (it) r.cats.add(it.cat); }); }
+  return (S.contacts || []).map(c => ({ ...c, ...(by[c.phone] || { bills: 0, spent: 0, last: '', cats: new Set() }) }));
+}
+function enqAutoClose(b) {
+  // when someone who asked earlier buys, their enquiry is marked bought by itself
+  const p = phone10(b.phone); if (p.length !== 10) return;
+  (S.enquiries || []).filter(e => e.status === 'Open' && phone10(e.phone) === p).forEach(e => { e.status = 'Bought'; e.closed = b.date; e.bill = b.no; });
+}
+function enqSave(e) {
+  S.enquiries = S.enquiries || [];
+  const x = e.rid ? S.enquiries.find(k => k.rid === e.rid) : null;
+  if (x) Object.assign(x, e); else S.enquiries.push({ rid: newId('Q'), date: today(), at: new Date().toISOString(), status: 'Open', by: user ? user.name : '', ...e });
+  if (e.optIn && e.phone) contactSave({ phone: e.phone, name: e.name, optIn: true, src: 'Enquiry' });
+  log(x ? `Enquiry of ${x.name || x.phone} → ${x.status}` : `New enquiry: ${e.name || e.phone} wants ${e.want || 'something'}`);
+  save();
+}
+const enqDue = e => e.status === 'Open' && e.follow && e.follow <= today();
+
+let enqTab = 'due';
+V.enquiries = () => {
+  const L = S.enquiries || [], m = today().slice(0, 7);
+  const open = L.filter(e => e.status === 'Open'), due = open.filter(enqDue), mon = L.filter(e => (e.date || '').startsWith(m)), won = mon.filter(e => e.status === 'Bought');
+  const list = (enqTab === 'due' ? due : enqTab === 'open' ? open : L).slice().sort((a, b) => (a.follow || a.date) < (b.follow || b.date) ? -1 : 1).slice(0, 300);
+  $('#page').innerHTML = `<div class="kpis"><div class="kpi c1"><div class="l">Open enquiries</div><div class="v">${open.length}</div></div><div class="kpi c3"><div class="l">Call back today</div><div class="v">${due.length}</div></div><div class="kpi c2"><div class="l">Bought this month</div><div class="v">${won.length}</div><div class="s">of ${mon.length} asked${mon.length ? ' · ' + Math.round(won.length / mon.length * 100) + '%' : ''}</div></div><div class="kpi c4"><div class="l">On marketing list</div><div class="v">${(S.contacts || []).filter(c => c.optIn).length}</div></div></div>
+   <div class="grid g21" style="margin-top:16px"><div class="card"><div class="row"><h2 style="margin:0">Enquiries</h2><span class="sp"></span><div class="seg">${[['due', 'Call back today'], ['open', 'All open'], ['all', 'Everything']].map(([k, l]) => `<button class="${enqTab === k ? 'on' : ''}" data-et="${k}">${l}</button>`).join('')}</div></div>
+    ${list.length ? `<div class="enqlist">${list.map(e => `<div class="enq ${e.status === 'Open' ? (enqDue(e) ? 'due' : '') : e.status === 'Bought' ? 'won' : 'lost'}"><div class="enqm"><div><b>${esc(e.name || 'No name')}</b> <span class="mut sm">${esc(e.phone || '')}</span> <span class="vchip" style="--c:${e.status === 'Bought' ? '#0f9d58' : e.status === 'Lost' ? '#8a8fa3' : enqDue(e) ? '#e37400' : '#3b5bfd'}">${e.status === 'Open' ? (enqDue(e) ? 'Call back' : 'Open') : esc(e.status)}</span></div>
+       <div>${esc(e.want || '')}${e.budget ? ` · budget ${inr(+e.budget)}` : ''}</div><div class="mut sm">${esc(e.src || '')} · asked ${esc(niceDate(e.date))}${e.follow && e.status === 'Open' ? ' · call back ' + esc(niceDate(e.follow)) : ''}${e.bill ? ' · bill ' + esc(e.bill) : ''}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
+       <div class="enqb">${e.phone ? `<a class="btn s wa" href="${waLink(e.phone, fillMsg(S.settings.waEnq || 'Namaste {name}, this is {shop}. You asked about ' + (e.want || 'our products') + '. It is available. Please visit us or reply here.', e))}" target="_blank">${ic('qr', 14)} WhatsApp</a>` : ''}${e.status === 'Open' ? `<button class="btn s" data-ef="${e.rid}">+3 days</button><button class="btn s" data-eb="${e.rid}">Bought</button><button class="btn s ghost" data-el="${e.rid}">Lost</button>` : ''}</div></div>`).join('')}</div>` : `<div class="empty">${enqTab === 'due' ? 'Nobody to call back today.' : 'No enquiries yet.'}</div>`}
+    <div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn s" id="enx">${ic('download')} Excel</button></div></div>
+   <div class="card"><h2>${ic('plus', 18)} Someone asked</h2><div class="form" style="margin-top:10px">
+    <label class="f">Name<input class="in" id="qn"></label><label class="f">Phone<input class="in" id="qp" inputmode="tel"></label>
+    <label class="f">What they want<input class="in" id="qw" placeholder="e.g. 6 seater dinner set, brass diya"></label>
+    <div class="form" style="grid-template-columns:1fr 1fr;gap:10px"><label class="f">Budget (₹)<input class="in" id="qb" type="number"></label><label class="f">Came from<select class="in" id="qs">${ENQ_SRC.map(s => `<option>${s}</option>`).join('')}</select></label></div>
+    <label class="f">Call back on<input class="in" id="qf" type="date" value="${addDays(today(), 2)}"></label><label class="f">Note<input class="in" id="qo"></label>
+    <label class="chk"><input type="checkbox" id="qy"> They agree to get offers on WhatsApp</label>
+    <button class="btn pri" id="qok">${ic('check')} Save enquiry</button></div></div></div>`;
+  $$('[data-et]').forEach(b => b.onclick = () => { enqTab = b.dataset.et; V.enquiries(); });
+  const upd = (rid, ch) => { if (HOME) return homeSend('enq', { rid, ...ch }, 'Enquiry update'); enqSave({ rid, ...ch }); V.enquiries(); };
+  $$('[data-ef]').forEach(b => b.onclick = () => upd(b.dataset.ef, { follow: addDays(today(), 3) }));
+  $$('[data-eb]').forEach(b => b.onclick = () => upd(b.dataset.eb, { status: 'Bought', closed: today() }));
+  $$('[data-el]').forEach(b => b.onclick = () => upd(b.dataset.el, { status: 'Lost', closed: today() }));
+  $('#enx').onclick = () => excel('Enquiries', { Enquiries: [['Date', 'Name', 'Phone', 'Wants', 'Budget', 'Came from', 'Call back', 'Status', 'Bill', 'Note'], ...L.map(e => [e.date, e.name, e.phone, e.want, +e.budget || '', e.src, e.follow || '', e.status, e.bill || '', e.note || ''])] });
+  $('#qok').onclick = () => {
+    const e = { name: $('#qn').value.trim(), phone: phone10($('#qp').value), want: $('#qw').value.trim(), budget: +$('#qb').value || 0, src: $('#qs').value, follow: $('#qf').value, note: $('#qo').value.trim(), optIn: $('#qy').checked };
+    if (!e.name && !e.phone) return toast('Type a name or phone', 'bad');
+    if ($('#qp').value.trim() && e.phone.length !== 10) return toast('Phone should have 10 digits', 'bad');
+    if (e.optIn && !e.phone) return toast('A phone is needed for WhatsApp offers', 'bad');
+    if (HOME) return homeSend('enq', e, 'Enquiry');
+    enqSave(e); toast('Enquiry saved'); V.enquiries();
+  };
+};
+
+const MK_TPL = [
+  ['New stock', 'Namaste {name}! New stock has arrived at {shop}: fresh dinner sets, glassware and brass items. Come and see. {map}'],
+  ['Festival offer', 'Happy festival {name}! {shop} has a special festival offer on gift sets and dinnerware. Visit us this week. {map}'],
+  ['Wedding season', 'Namaste {name}, planning a wedding gift? {shop} has gift sets in every budget. Reply to this message for photos.'],
+  ['Thank you', 'Thank you for shopping at {shop}, {name}! Follow us: {links}'],
+];
+let mkFilter = { cat: '', idle: '' }, mkQueue = null;
+V.market = () => {
+  const st = S.settings, all = contactsView(), yes = all.filter(c => c.optIn);
+  const cats = [...new Set(yes.flatMap(c => [...c.cats]))].filter(Boolean).sort();
+  const pick = yes.filter(c => (!mkFilter.cat || c.cats.has(mkFilter.cat)) && (!mkFilter.idle || !c.last || c.last <= addDays(today(), -+mkFilter.idle)));
+  const tpl = st.mkMsg || MK_TPL[0][1];
+  $('#page').innerHTML = `<div class="kpis"><div class="kpi c1"><div class="l">Agreed to get offers</div><div class="v">${yes.length}</div></div><div class="kpi c2"><div class="l">Chosen for this message</div><div class="v">${pick.length}</div></div><div class="kpi c3"><div class="l">Said no / stopped</div><div class="v">${all.filter(c => c.optIn === false).length}</div></div><div class="kpi c4"><div class="l">Their total buying</div><div class="v">${inr(sum(yes, 'spent'))}</div></div></div>
+   <div class="grid g21" style="margin-top:16px"><div class="card"><h2>${ic('user', 18)} Send a message</h2>
+    <div class="form" style="grid-template-columns:1fr 1fr;margin-top:10px"><label class="f">Who bought<select class="in" id="mkc"><option value="">Everyone on the list</option>${cats.map(c => `<option ${mkFilter.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+     <label class="f">Not visited for<select class="in" id="mki">${[['', 'Any time'], ['30', '1 month or more'], ['90', '3 months or more'], ['180', '6 months or more']].map(([v, l]) => `<option value="${v}" ${mkFilter.idle === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <div class="mktpl">${MK_TPL.map(([n, t], i) => `<button class="vchip" style="--c:${['#3b5bfd', '#e37400', '#c2185b', '#0f9d58'][i]}" data-mt="${i}">${n}</button>`).join('')}</div>
+    <label class="f">Message ({name} becomes their name)<textarea class="in" id="mkm" rows="4">${esc(tpl)}</textarea></label>
+    <div class="row" style="margin-top:10px"><button class="btn pri" id="mkgo" ${pick.length ? '' : 'disabled'}>${ic('qr')} Send one by one on WhatsApp (${pick.length})</button><span class="sp"></span><button class="btn s" id="mkx">${ic('download')} Excel</button></div>
+    <div id="mkq"></div>
+    <p class="mut sm" style="margin-top:10px">WhatsApp opens with the message ready. You press send on each one. This is free, and safe for your number. Sending to hundreds at once needs WhatsApp's paid business service, which can be added later if needed.</p></div>
+   <div class="card"><h2>Add a customer</h2><p class="mut sm">Only add people who said yes to offers. At billing, tick "agrees to get offers" in the customer details.</p><div class="form" style="margin-top:10px"><label class="f">Name<input class="in" id="kn"></label><label class="f">Phone<input class="in" id="kp" inputmode="tel"></label><button class="btn" id="kok">${ic('plus')} Add with their yes</button></div>
+    <h2 style="margin-top:18px">Free automatic replies</h2><p class="mut sm">Put these in the free <b>WhatsApp Business</b> app (Business tools › Greeting message, Away message, Quick replies). Customers then get an answer even when you are busy.</p>
+    ${[['Greeting', st.waHello || `Namaste! Welcome to ${st.shop}. We have dinner sets, glassware, steel, brass and copper items. Send a photo of what you need, or ask for our address.`], ['Away', st.waAway || `Thank you for your message. ${st.shop} is closed now. We will reply first thing in the morning.`], ['/address', `${st.shop}, ${st.address || 'our address'}. ${st.mapLink || ''}`], ['/links', socialLine() || 'Add website and social media links in Settings']].map(([k, t]) => `<div class="qrep"><b>${esc(k)}</b><span>${esc(t)}</span><button class="btn s ghost" data-cp="${esc(t)}">Copy</button></div>`).join('')}</div></div>
+   <div class="card" style="margin-top:16px"><h2>Marketing list</h2><div class="tw"><table class="tbl"><thead><tr><th>Name</th><th>Phone</th><th>Bought</th><th class="r">Bills</th><th class="r">Spent</th><th>Last visit</th><th></th></tr></thead><tbody>${all.slice().sort((a, b) => b.spent - a.spent).slice(0, 500).map(c => `<tr class="${c.optIn ? '' : 'mut'}"><td><b>${esc(c.name || '')}</b></td><td>${esc(c.phone)}</td><td class="sm">${esc([...c.cats].join(', '))}</td><td class="r">${c.bills}</td><td class="r">${inr(c.spent)}</td><td>${c.last ? esc(niceDate(c.last)) : ''}</td><td>${c.optIn ? `<button class="btn s ghost" data-ko="${c.phone}">Stop offers</button>` : `<span class="tag">No offers</span>`}</td></tr>`).join('') || '<tr><td colspan="7" class="mut">Nobody yet. Customers join when they agree at billing or when you add them here.</td></tr>'}</tbody></table></div></div>`;
+  $('#mkc').onchange = e => { mkFilter.cat = e.target.value; V.market(); };
+  $('#mki').onchange = e => { mkFilter.idle = e.target.value; V.market(); };
+  $('#mkm').onchange = e => { st.mkMsg = e.target.value; save(); };
+  $$('[data-mt]').forEach(b => b.onclick = () => { $('#mkm').value = MK_TPL[+b.dataset.mt][1]; st.mkMsg = $('#mkm').value; save(); });
+  $$('[data-cp]').forEach(b => b.onclick = () => { navigator.clipboard?.writeText(b.dataset.cp).then(() => toast('Copied. Paste it in WhatsApp Business.'), () => toast('Select the text and copy it', 'bad')); });
+  $$('[data-ko]').forEach(b => b.onclick = () => { if (HOME) return homeSend('contact', { phone: b.dataset.ko, optIn: false }, 'Stop offers'); contactSave({ phone: b.dataset.ko, optIn: false }); log('Stopped offers for ' + b.dataset.ko); save(); V.market(); });
+  $('#kok').onclick = () => { const p = phone10($('#kp').value); if (p.length !== 10) return toast('Phone should have 10 digits', 'bad'); const c = { phone: p, name: $('#kn').value.trim(), optIn: true, src: 'Added by owner' }; if (HOME) return homeSend('contact', c, 'Customer'); contactSave(c); log('Added ' + (c.name || p) + ' to the marketing list'); save(); V.market(); };
+  $('#mkx').onclick = () => excel('Marketing list', { 'Marketing list': [['Name', 'Phone', 'Agreed on', 'Bought', 'Bills', 'Spent', 'Last visit', 'Offers'], ...all.map(c => [c.name, c.phone, c.optAt || '', [...c.cats].join(', '), c.bills, r2(c.spent), c.last, c.optIn ? 'Yes' : 'No'])] });
+  $('#mkgo').onclick = () => { mkQueue = { list: pick.map(c => c.phone), i: 0, msg: $('#mkm').value }; st.mkMsg = mkQueue.msg; save(); mkStep(); };
+  if (mkQueue) mkStep();
+};
+function mkStep() {
+  const q = mkQueue, box = $('#mkq'); if (!q || !box) return;
+  if (q.i >= q.list.length) { box.innerHTML = `<div class="brow good" style="margin-top:12px">${ic('check', 16)} Done: ${q.list.length} messages opened.</div>`; log(`Offer message sent to ${q.list.length} customers`); mkQueue = null; return; }
+  const c = contactsView().find(k => k.phone === q.list[q.i]) || { phone: q.list[q.i] };
+  box.innerHTML = `<div class="mkstep"><div><b>${q.i + 1} of ${q.list.length}:</b> ${esc(c.name || c.phone)} <span class="mut sm">${esc(c.phone)}</span></div><a class="btn pri s wa" id="mkopen" href="${waLink(c.phone, fillMsg(q.msg, c))}" target="_blank">${ic('qr', 14)} Open WhatsApp</a><button class="btn s" id="mknext">Next</button><button class="btn s ghost" id="mkstop">Stop</button></div>`;
+  $('#mkopen').onclick = () => setTimeout(() => { q.i++; mkStep(); }, 400);
+  $('#mknext').onclick = () => { q.i++; mkStep(); };
+  $('#mkstop').onclick = () => { mkQueue = null; box.innerHTML = ''; };
+}
 
 // ----- expenses -----
 V.expenses = () => {
@@ -1805,7 +1924,7 @@ function brokenScreen(list) {
   plainScreen(`<h1>Your shop file could not be opened</h1><p class="mut">Nothing has been changed or deleted. Choose the newest backup below to carry on. The broken file stays in the data folder.</p>
    <div class="card" style="margin-top:16px">${list.length ? list.map(n => `<div class="row" style="padding:8px 0;border-bottom:1px solid #f1efea"><b>${esc(n.replace(/^shop-data-|\.sce$/g, '').replace(/^before-restore-(\d+)$/, (_, x) => 'Before a restore, ' + new Date(+x).toLocaleString('en-IN')))}</b><span class="sp"></span><button class="btn s pri" data-bk="${esc(n)}">Use this backup</button></div>`).join('') : '<p>No daily backups on this laptop.</p>'}
    <div class="row" style="margin-top:14px"><button class="btn" id="bpen">Restore from pen drive</button></div></div>`);
-  const use = t => { S = JSON.parse(t); for (const k of ['expenses', 'closings', 'adjustments', 'cart', 'vouchers']) S[k] = S[k] || []; flush().then(() => { log('Restored after the shop file could not be opened'); render(); toast('Backup restored'); }); };
+  const use = t => { S = JSON.parse(t); for (const k of ['expenses', 'closings', 'adjustments', 'cart', 'vouchers', 'enquiries', 'contacts']) S[k] = S[k] || []; flush().then(() => { log('Restored after the shop file could not be opened'); render(); toast('Backup restored'); }); };
   $$('[data-bk]').forEach(b => b.onclick = async () => { const t = await API.openDaily(b.dataset.bk); if (t) use(t); else toast('That backup could not be opened either. Try an older one.', 'bad'); });
   $('#bpen').onclick = async () => { const t = await restoreFromFile(); if (t) use(t); };
 }
@@ -1903,6 +2022,8 @@ function cloudRecords() {
   S.expenses.forEach(e => add('expense', e.rid, e)); S.adjustments.forEach(e => add('adjust', e.rid, e));
   S.closings.forEach(c => add('closing', c.date, c));
   (S.vouchers || []).forEach(v => add('voucher', v.rid || v.no, v));
+  (S.enquiries || []).forEach(e => add('enq', e.rid, e));
+  (S.contacts || []).forEach(c => out.push(['contact', c.phone, c]));
   S.log.slice(0, 1500).forEach(l => add('log', l.t + '|' + fnv(l.u + l.m), l));
   Object.values(S.summaries || {}).forEach(s => add('summary', s.date, s));
   const { ownerPin, camId, ...st } = S.settings; add('settings', 'shop', st);
@@ -1975,6 +2096,8 @@ function applyCmd(kind, d) {
       return 'Saved';
     }
     if (kind === 'paid') { const s = S.sales.find(x => x.no === d.no); if (!s) throw new Error('bill not found'); s.paid = true; s.paidOn = today(); log(`Credit bill ${s.no} marked paid`); return 'Marked paid'; }
+    if (kind === 'enq') { enqSave(d); return 'Enquiry saved'; }
+    if (kind === 'contact') { contactSave(d); log((d.optIn ? 'Added ' : 'Stopped offers for ') + (d.name || d.phone)); return 'Saved'; }
     if (kind === 'voucher') { if (locked(d.date)) throw new Error('that year is locked'); const v = saveVoucher({ ...d, by: by.name }); return v.type + ' ' + v.no + ' saved'; }
     if (kind === 'note') { S.settings.staffNote = String(d.text || '').slice(0, 200); log('Message for staff: ' + (S.settings.staffNote || '(removed)')); return 'Message shown to staff'; }
     throw new Error('unknown request');
@@ -2096,7 +2219,7 @@ function drawOnline() {
         if (CLOUD.mode === 'replace') {
           $('#cmsg').textContent = 'Bringing your shop back…';
           const x = JSON.parse(await cloudRestoreText()); if (!x.settings || !x.items) throw new Error('The online backup is not valid');
-          S = x; for (const k of ['expenses', 'closings', 'adjustments', 'cart', 'vouchers']) S[k] = S[k] || []; CLOUD.mode = 'shop'; await cloudSave(); await flush(); log('Shop brought back from the online backup on a new laptop'); reloadApp(); return;
+          S = x; for (const k of ['expenses', 'closings', 'adjustments', 'cart', 'vouchers', 'enquiries', 'contacts']) S[k] = S[k] || []; CLOUD.mode = 'shop'; await cloudSave(); await flush(); log('Shop brought back from the online backup on a new laptop'); reloadApp(); return;
         }
       }
       catch (e) { $('#cmsg').textContent = friendly(e); $('#cgo').disabled = false; CLOUD.refresh = ''; await cloudSave(); return; }
@@ -2134,14 +2257,14 @@ function drawOnline() {
     }, true));
   }
 }
-function cmdText(c) { const d = c.data || {}; return { item: d.isNew ? 'Add item ' + d.name : 'Change ' + (d.name || 'item') + (d.price !== undefined ? ' price ' + inr(d.price) : ''), stock: `Stock ${d.qty > 0 ? '+' : ''}${d.qty} ${d.name || ''}`, expense: `Expense ${d.head} ${inr(+d.amount || 0)}`, staff: (d.pin ? 'New PIN' : d.left ? 'Block' : 'Allow') + ' ' + (d.name || 'staff'), paid: 'Mark paid ' + (d.no || ''), voucher: (d.type || 'Voucher') + ' ' + inr(+d.amount || 0) + (d.party ? ' · ' + d.party : ''), note: 'Message: ' + (d.text || '(removed)') }[c.kind] || c.kind; }
+function cmdText(c) { const d = c.data || {}; return { item: d.isNew ? 'Add item ' + d.name : 'Change ' + (d.name || 'item') + (d.price !== undefined ? ' price ' + inr(d.price) : ''), stock: `Stock ${d.qty > 0 ? '+' : ''}${d.qty} ${d.name || ''}`, expense: `Expense ${d.head} ${inr(+d.amount || 0)}`, staff: (d.pin ? 'New PIN' : d.left ? 'Block' : 'Allow') + ' ' + (d.name || 'staff'), paid: 'Mark paid ' + (d.no || ''), enq: 'Enquiry ' + (d.name || d.phone || ''), contact: (d.optIn ? 'Add ' : 'Stop offers ') + (d.name || d.phone || ''), voucher: (d.type || 'Voucher') + ' ' + inr(+d.amount || 0) + (d.party ? ' · ' + d.party : ''), note: 'Message: ' + (d.text || '(removed)') }[c.kind] || c.kind; }
 // Home laptop: rebuild the shop from the online copy.
 function homeBuild() {
   const st = blank(), by = k => Object.entries(HREC).filter(([key]) => key.startsWith(k + '|')).map(([, v]) => v);
   Object.assign(st.settings, by('settings')[0] || {}); const meta = by('meta')[0] || {};
   st.items = by('item'); st.staff = by('staff'); st.sales = by('sale').sort((a, b) => a.no < b.no ? -1 : 1); st.returns = by('return').sort((a, b) => a.no < b.no ? -1 : 1);
   st.purchases = by('purchase').sort((a, b) => a.no < b.no ? -1 : 1); st.att = by('att').sort((a, b) => a.date < b.date ? -1 : 1); st.expenses = by('expense').sort((a, b) => a.date < b.date ? -1 : 1);
-  st.adjustments = by('adjust'); st.vouchers = by('voucher').sort((a, b) => a.at < b.at ? -1 : 1); st.closings = by('closing').sort((a, b) => a.date < b.date ? -1 : 1); st.log = by('log').sort((a, b) => a.t < b.t ? 1 : -1);
+  st.adjustments = by('adjust'); st.vouchers = by('voucher').sort((a, b) => a.at < b.at ? -1 : 1); st.enquiries = by('enq').sort((a, b) => a.at < b.at ? -1 : 1); st.contacts = by('contact'); st.closings = by('closing').sort((a, b) => a.date < b.date ? -1 : 1); st.log = by('log').sort((a, b) => a.t < b.t ? 1 : -1);
   st.summaries = Object.fromEntries(by('summary').map(s => [s.date, s])); st.seq = meta.seq || st.seq; st.sample = !!meta.sample;
   st.settings.ownerPin = 'home'; st.settings.tourDone = true; return st;
 }
@@ -2195,7 +2318,7 @@ async function cloudStart() {
   try { S = text ? JSON.parse(text) : null; } catch (e) { S = null; }
   if (st0 && st0.broken) return brokenScreen(st0.backups || []);
   if (!S || !S.settings) S = blank();
-  for (const k of ['expenses', 'closings', 'adjustments', 'cart', 'vouchers']) S[k] = S[k] || [];
+  for (const k of ['expenses', 'closings', 'adjustments', 'cart', 'vouchers', 'enquiries', 'contacts']) S[k] = S[k] || [];
   if (S.settings.website === undefined) Object.assign(S.settings, { website: 'sushree.org', instagram: '', facebook: '', whatsapp: '', email: '' });
   if (!S.settings.cats) { S.settings.cats = DEFAULT_CATS.map(c => ({ ...c })); for (const i of S.items) if (!S.settings.cats.some(c => c.name === i.cat)) S.settings.cats.push({ name: i.cat, hsn: i.hsn, gst: i.gst, icon: 'box', bg: '#eeeeea', fg: '#555b63' }); }
   window.__shop = { get S() { return S; }, render, embed, packEmb, matchItems, cloudSync, cloudSt, makeSummary, afterDayClose, accounts, postings, mkBill, saveVoucher, camStills }; // used by the automatic tests

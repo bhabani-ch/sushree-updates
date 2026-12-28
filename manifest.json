@@ -1,6 +1,6 @@
 {
- "version": "2.3.0",
- "notes": "CCTV live: watch your shop cameras from home inside the software (CP Plus or Hikvision). No extra app, no monthly fee.",
+ "version": "2.4.0",
+ "notes": "Final version for testing: Enquiries page, Marketing list with WhatsApp messages, and a fix for bringing the shop back on a new laptop.",
  "files": {
   "cctv.js": {
    "sha": "9bdca312128e1a68fd79a0fe4f005fde4c2c83f22d06976e01078c9861d5088d",
@@ -291,7 +291,7 @@
    "size": 1212
   },
   "package.json": {
-   "sha": "2b461bdccb288ca941c2d80fc1a76ab6042bf4f0a9dfc5c1f84d23f13accc6ea",
+   "sha": "01d481ab1b132090ea83acf66029fe69c696b2fcdb823a12e7b0825c86125fef",
    "size": 287
   },
   "preload.js": {
@@ -299,16 +299,16 @@
    "size": 2041
   },
   "ui/app.js": {
-   "sha": "3562e8245a257cc15a5930019e1709775cda7d13a2ba21bf56d4af1db5671454",
-   "size": 280442
+   "sha": "eb51f1ba80b70678fe03021b12a96482a915b3ca3c1122090ba39534051b3252",
+   "size": 297739
   },
   "ui/index.html": {
    "sha": "5dfc82ed70c149e2c99dd9226e60bddf5599be526b2f584d245476e4b71ec1e6",
    "size": 863
   },
   "ui/styles.css": {
-   "sha": "e7c9edd9697c4f4c8119a1b5548b2d390b539a25be5c775d18d1a686009ea376",
-   "size": 25075
+   "sha": "82b178c6a48c0244acd3656334bcc5f2fd6d0e4b202970ad1410e60a20d902eb",
+   "size": 26269
   },
   "vault.js": {
    "sha": "4d3e817310f13750686142e4cdf8aaaf26a1c831f88eaf7c4c41e3f02879870c",
