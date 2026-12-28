@@ -15,7 +15,19 @@ const inr = (n, dec) => (n < 0 ? '−' : '') + '₹' + Math.abs(n).toLocaleStrin
 const niceDate = s => new Date(s + 'T12:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const monthName = m => new Date(m + '-01T12:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 const sum = (a, k) => a.reduce((x, b) => x + (typeof k === 'function' ? k(b) : b[k]), 0);
-const API = window.shop || null; let APPVER = 'web'; // null when opened in a plain browser for testing
+const API = window.shop || null; let APPVER = 'web';
+const reloadApp = () => API && API.reload ? API.reload() : location.reload(); // the installed software blocks page navigation, so it reloads through the main program
+// PINs are stored only as a one-way fingerprint (never the PIN itself) when running as installed software.
+const HM = new Map(), H = p => { if (!(API && API.hashPin)) return p; const k = (S?.settings?.pinSalt || '') + ':' + p; if (!HM.has(k)) { if (HM.size > 50) HM.clear(); HM.set(k, 'h$' + API.hashPin(k)); } return HM.get(k); };
+const pinIs = (stored, p) => !!stored && !!p && (String(stored).startsWith('h$') ? stored === H(p) : stored === p);
+function hashPins() {
+  if (!API || !API.hashPin || !S || HOME) return;
+  const st = S.settings; let ch = false;
+  if (!st.pinSalt) { st.pinSalt = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); }
+  if (st.ownerPin && !st.ownerPin.startsWith('h$')) { st.ownerPin = H(st.ownerPin); ch = true; }
+  for (const s of S.staff) if (s.pin && !s.pin.startsWith('h$')) { s.pin = H(s.pin); ch = true; }
+  if (ch) save();
+} // null when opened in a plain browser for testing
 
 // ---------- icons (simple line drawings) ----------
 const P = {
@@ -207,7 +219,7 @@ function ownerCheck(reason, fn) {
   if (user.role === 'owner') return fn();
   modal({ title: 'Owner approval needed', body: `<p class="mut">${esc(reason)}</p><label class="f">Owner PIN<input class="in" id="op" type="password" inputmode="numeric" autocomplete="off"></label>`,
     foot: `<button class="btn" data-close>Cancel</button><button class="btn pri" id="opok">Approve</button>`,
-    onOpen: p => { const go = () => { if ($('#op').value === S.settings.ownerPin) { closeModal(); log('Owner approved: ' + reason); fn(); } else { toast('Wrong owner PIN', 'bad'); } }; $('#opok').onclick = go; $('#op').onkeydown = e => e.key === 'Enter' && go(); $('#op').focus(); } });
+    onOpen: p => { const go = () => { if (pinIs(S.settings.ownerPin, $('#op').value)) { closeModal(); log('Owner approved: ' + reason); fn(); } else { toast('Wrong owner PIN', 'bad'); } }; $('#opok').onclick = go; $('#op').onkeydown = e => e.key === 'Enter' && go(); $('#op').focus(); } });
 }
 
 const NAV = [
@@ -222,6 +234,7 @@ function render() {
   stopCam();
   if (HOME) user = user || { name: S.settings.ownerName || 'Owner', role: 'owner' };
   if (!S.settings.ownerPin) return setup();
+  hashPins();
   if (!user) return lock();
   if (user.role === 'staff') return staffShell();
   const allowed = NAV.flatMap(g => g[1]).filter(n => (n[3] === 'all' || user.role === 'owner') && !(HOME && HOME_HIDE.includes(n[0]))).map(n => n[0]);
@@ -237,6 +250,7 @@ function render() {
   if ($('#lockb')) $('#lockb').onclick = () => { log('Locked the screen'); user = null; render(); };
   $('#tourb').onclick = () => tour(0);
   if (user.role === 'owner' && !S.settings.tourDone && !$('#tour')) setTimeout(() => tour(0), 600);
+  else if (user.role === 'owner' && !HOME) setTimeout(() => recoveryKeyPrompt(), 900);
   if (view === 'pos') $('.top').style.display = 'none';
   V[view]();
 }
@@ -294,7 +308,7 @@ function setup() {
       <label class="f">GSTIN (if you have it)<input class="in" id="s_gstin" value="${esc(st.gstin)}"></label>
       <label class="f" style="grid-column:1/-1">Shop address (prints on bills)<input class="in" id="s_addr" value="${esc(st.address)}"></label>
       <label class="f">State<input class="in" id="s_state" value="${esc(st.state)}"></label></div></div>
-      <button class="btn ghost" id="go_home" style="margin-top:14px">${ic('up')} This is my home laptop: just connect to my shop online</button>`,
+      <button class="btn ghost" id="go_home" style="margin-top:14px">${ic('up')} Home laptop, or a new laptop for the shop: connect to my shop online</button>`,
     () => `<h1>Choose your owner PIN</h1><p class="mut">Only this PIN can see reports, change prices, approve big discounts and download files. Keep it secret from staff.</p>
       <div class="card" style="margin-top:18px"><div class="form" style="grid-template-columns:1fr 1fr"><label class="f">New PIN (4 to 6 digits)<input class="in" id="p1" type="password" inputmode="numeric" maxlength="6"></label><label class="f">Type it again<input class="in" id="p2" type="password" inputmode="numeric" maxlength="6"></label></div></div>`,
     () => `<h1>How do you want to start?</h1><p class="mut">Practice mode fills the shop with sample items, bills and staff so you can try everything. When you are ready to open, go to Settings and choose “Start real shop”.</p>
@@ -319,14 +333,14 @@ function lock() {
    <div class="pad"><div class="pinbox"><button class="btn big" id="lattend" style="width:100%;margin-bottom:22px;background:#0f7c8c;border-color:#0f7c8c;color:#fff">${ic('clock')} Mark attendance</button><h2>Enter your PIN</h2><p class="mut sm">Staff and owner each have their own PIN.</p><div class="pins" id="pins"></div>
    <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '⌫'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>
    <button class="btn pri big" id="enter" style="width:100%;margin-top:12px">Open</button>
-   ${S.sample ? '<p class="mut sm" style="margin-top:14px">Practice PINs: staff 1111 or 2222</p>' : ''}</div></div></div>`;
+   ${S.sample && S.staff.some(s => s.sample) ? '<p class="mut sm" style="margin-top:14px">Practice PINs: staff 1111 or 2222</p>' : ''}</div></div></div>`;
   const draw = () => $('#pins').innerHTML = Array.from({ length: Math.max(4, pin.length) }, (_, i) => `<i class="${i < pin.length ? 'f' : ''}"></i>`).join('');
   const tryPin = () => {
-    if (pin === S.settings.ownerPin) { user = { role: 'owner', name: S.settings.ownerName, id: 'O' }; view = 'dash'; }
-    else { const s = S.staff.find(s => s.pin === pin && !s.left); if (!s) { $('.pinbox').classList.remove('shake'); void $('.pinbox').offsetWidth; $('.pinbox').classList.add('shake'); pin = ''; draw(); return; } user = { role: 'staff', name: s.name, id: s.id }; view = 'home'; }
+    if (pinIs(S.settings.ownerPin, pin)) { user = { role: 'owner', name: S.settings.ownerName, id: 'O' }; view = 'dash'; }
+    else { const s = S.staff.find(s => !s.left && pinIs(s.pin, pin)); if (!s) { $('.pinbox').classList.remove('shake'); void $('.pinbox').offsetWidth; $('.pinbox').classList.add('shake'); pin = ''; draw(); return; } user = { role: 'staff', name: s.name, id: s.id }; view = 'home'; }
     log('Opened the software'); render();
   };
-  const press = k => { if (k === 'C') pin = ''; else if (k === '⌫') pin = pin.slice(0, -1); else if (pin.length < 6) pin += k; draw(); if (pin.length >= 4 && (pin === S.settings.ownerPin || S.staff.some(s => s.pin === pin && !s.left))) tryPin(); };
+  const press = k => { if (k === 'C') pin = ''; else if (k === '⌫') pin = pin.slice(0, -1); else if (pin.length < 6) pin += k; draw(); if (pin.length >= 4) { const h = H(pin); if (S.settings.ownerPin === h || S.settings.ownerPin === pin || S.staff.some(s => !s.left && (s.pin === h || s.pin === pin))) tryPin(); }  };
   $$('[data-k]').forEach(b => b.onclick = () => press(b.dataset.k));
   $('#enter').onclick = tryPin;
   $('#lattend').onclick = () => { lock.keys = null; attKiosk($('#app'), lock); };
@@ -342,6 +356,7 @@ function tilePattern() {
 const V = {};
 
 V.dash = () => {
+  setTimeout(() => { const r = hdReminder(); if (r && $('#page') && !$('.hdrem')) $('#page').insertAdjacentHTML('afterbegin', r); }, 0);
   const t = today(), ts = salesOn(t), tr = retOn(t);
   const d30 = new Date(); d30.setDate(d30.getDate() - 30); const sd = dstr(d30);
   const d60 = new Date(); d60.setDate(d60.getDate() - 60); const pd = dstr(d60);
@@ -442,7 +457,7 @@ function checkout() {
   log(`Bill ${b.no} for ${inr(b.total)} (${b.mode})`);
   const lw = b.lines.map(l => item(l.id)).filter(i => i.stock <= i.reorder);
   if (lw.length) log('Re-order alert: ' + lw.map(i => i.name).join(', '));
-  save(); V.pos(); showBill(b, true);
+  save(); V.pos(); showBill(b, true); if (S.settings.autoPrint !== false && S.settings.printer) printHtml(receiptHtml(b), true, billSize(b));
 }
 const shortUrl = u => String(u || '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '');
 function storeLine() { const st = S.settings; return [['Amazon', st.amazon], ['Flipkart', st.flipkart], ['Meesho', st.meesho], ['IndiaMART', st.indiamart]].filter(x => x[1]).map(([n, u]) => n + ' ' + shortUrl(u)).join(' · '); }
@@ -517,7 +532,8 @@ function showBill(b, fresh) {
     onOpen: () => { draw(); $$('[data-sz]').forEach(x => x.onclick = () => { sz = x.dataset.sz; $$('[data-sz]').forEach(y => y.classList.toggle('on', y === x)); draw(); }); $('#prt').onclick = () => printHtml(receiptHtml(b, null, sz), false, sz); if (fresh) $('#prt').focus(); } });
 }
 async function printHtml(html, silent, size) {
-  if (API) { const r = await API.printHtml(html, !!silent, size || ''); if (r !== true && r && r !== 'cancelled') toast('Printing failed: ' + r, 'bad'); }
+  const st = S && S.settings || {}, printer = (size === 'a4' || size === 'a5') ? (st.printerA4 || st.printer || '') : (st.printer || '');
+  if (API) { const r = await API.printHtml(html, !!silent, size || '', printer); if (r !== true && r && r !== 'cancelled') toast('Printing failed: ' + r, 'bad'); }
   else { const w = window.open('', '_blank'); if (w) { w.document.write(html); w.print(); } else toast('Printing works in the installed software', 'bad'); }
 }
 function demoBill() {
@@ -1299,10 +1315,19 @@ V.settings = () => {
    <label class="f">New owner PIN (leave empty to keep)<input class="in" id="sp" type="password" inputmode="numeric" maxlength="6"></label></div><div class="row" style="margin-top:12px"><span class="sp"></span><button class="btn pri" id="sv">Save</button></div></div>
   <div class="card" style="grid-column:1/-1"><div class="hd"><div><h2>Categories, HSN and GST</h2><p class="mut sm">When you add an item, its category fills the HSN code and GST rate. If the government changes a rate, change it here once and every item in that category is updated. Rates shown are from 22 September 2025. Please confirm them with your CA.</p></div><button class="btn s" id="addc">${ic('plus')} Add category</button></div>
    <div class="tw"><table class="tbl"><thead><tr><th>Category</th><th>HSN code</th><th>GST %</th><th class="r">Items</th></tr></thead><tbody>${cats().map((c, i) => `<tr><td><input class="in" data-cn="${i}" value="${esc(c.name)}" style="min-height:34px"></td><td><input class="in" data-ch="${i}" value="${esc(c.hsn)}" style="min-height:34px;width:110px"></td><td><select class="in" data-cg="${i}" style="min-height:34px;width:90px">${[0, 5, 18, 40].map(g => `<option ${g === c.gst ? 'selected' : ''}>${g}</option>`).join('')}</select></td><td class="r">${S.items.filter(x => x.cat === c.name).length}</td></tr>`).join('')}</tbody></table></div></div>
-  <div class="grid" style="align-content:start"><div class="card"><div class="hd"><h2>Staff</h2><button class="btn s" id="adds">${ic('plus')} Add</button></div><div class="tw"><table class="tbl"><thead><tr><th>Name</th><th>Role</th><th>ID card</th><th>PIN</th><th></th></tr></thead><tbody>${S.staff.map((s, i) => `<tr style="${s.left ? 'opacity:.5' : ''}"><td><input class="in" data-sn="${i}" value="${esc(s.name)}" style="min-height:34px"></td><td><input class="in" data-sr="${i}" value="${esc(s.role || '')}" style="min-height:34px;width:110px"></td><td class="mut">${esc(s.code)}</td><td><input class="in" data-sp="${i}" value="${esc(s.pin)}" style="min-height:34px;width:80px" inputmode="numeric" maxlength="6"></td><td style="white-space:nowrap"><button class="btn s" data-sfc="${i}">${ic('camera')} Face${s.faces?.length ? ' ✓' : ''}</button> <button class="btn s" data-sl="${i}">${s.left ? 'Re-join' : 'Left job'}</button></td></tr>`).join('')}</tbody></table></div><p class="mut sm" style="margin-top:8px">When someone leaves, press “Left job”. Their PIN and card stop working at once, and their past records stay.</p></div>
+  <div class="grid" style="align-content:start"><div class="card"><div class="hd"><h2>Staff</h2><button class="btn s" id="adds">${ic('plus')} Add</button></div><div class="tw"><table class="tbl"><thead><tr><th>Name</th><th>Role</th><th>ID card</th><th>PIN</th><th></th></tr></thead><tbody>${S.staff.map((s, i) => `<tr style="${s.left ? 'opacity:.5' : ''}"><td><input class="in" data-sn="${i}" value="${esc(s.name)}" style="min-height:34px"></td><td><input class="in" data-sr="${i}" value="${esc(s.role || '')}" style="min-height:34px;width:110px"></td><td class="mut">${esc(s.code)}</td><td><input class="in" data-sp="${i}" value="" placeholder="••••" title="Type a new PIN to change it" style="min-height:34px;width:80px" inputmode="numeric" maxlength="6"></td><td style="white-space:nowrap"><button class="btn s" data-sfc="${i}">${ic('camera')} Face${s.faces?.length ? ' ✓' : ''}</button> <button class="btn s" data-sl="${i}">${s.left ? 'Re-join' : 'Left job'}</button></td></tr>`).join('')}</tbody></table></div><p class="mut sm" style="margin-top:8px">When someone leaves, press “Left job”. Their PIN and card stop working at once, and their past records stay.</p></div>
   <div class="card"><h2>Your logo</h2><p class="mut sm">Shows on every screen, on printed bills and on quotations. A square picture works best (PNG or JPG).</p><div class="row" style="margin-top:10px">${logo(64)}<label class="btn pri">${ic('folder')} Choose logo picture<input type="file" id="slogo" accept="image/*" hidden></label>${st.logo ? '<button class="btn" id="slogox">Use the standard logo</button>' : ''}</div></div>
   <div class="card"><h2>Camera</h2><p class="mut sm">Choose the laptop webcam or a phone camera. To use your phone, install the free <b>DroidCam</b> app on the phone and on this laptop (from droidcam.app), connect both to the same Wi-Fi, and the phone will appear in this list.</p><div class="row" style="margin-top:10px"><select class="in sp" id="scam2"><option value="">Default camera</option></select><button class="btn" id="scamt">${ic('camera')} Test</button></div><div id="scamv" style="margin-top:10px;max-width:360px"></div></div>
   <div class="card"><h2>Camera billing</h2><p class="mut sm">When the camera is sure about an item it adds it by itself. When it is not sure, staff tap the right picture.</p><div class="form" style="grid-template-columns:1fr 1fr;margin-top:10px"><label class="f">How sure before adding by itself<select class="in" id="sab">${[[.86, 'Very careful (more taps)'], [.82, 'Normal'], [.78, 'Fast (more mistakes)']].map(([v, l]) => `<option value="${v}" ${(st.autoAdd || .82) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="f" style="flex-direction:row;align-items:center;gap:10px;margin-top:24px"><input type="checkbox" id="sapr" ${st.autoPrint !== false ? 'checked' : ''} style="width:20px;height:20px"> Print bill automatically</label></div></div>
+  <div class="card"><h2>Printers</h2><p class="mut sm">Choose the printer for bills, and one for A4/A5 pages if you have a second printer. Bills then print by themselves after payment.</p>
+   <div class="form" style="grid-template-columns:1fr 1fr;margin-top:10px"><label class="f">Bill printer<select class="in" id="prb"><option value="">Laptop's default printer</option></select></label><label class="f">A4 / A5 printer<select class="in" id="pra"><option value="">Same as bill printer</option></select></label></div>
+   <label class="chk" style="margin-top:8px"><input type="checkbox" id="prauto" ${st.autoPrint !== false ? 'checked' : ''}> Print every bill by itself after payment</label>
+   <div class="row" style="margin-top:10px"><button class="btn" id="prt1">${ic('print')} Test print</button><span class="mut sm" id="prm"></span></div></div>
+  <div class="card"><h2>Data safety</h2><p class="mut sm">Your shop data and every backup are locked on this laptop. Only this software can open them, and only your recovery key opens them on another laptop.</p><div class="row" style="margin-top:10px" id="dsf"><span class="mut">Checking…</span></div></div>
+  <div class="card"><h2>Hard drive backup</h2><p class="mut sm">Choose your external hard drive once. When a backup is due, just plug the drive in: a locked copy is saved on it by itself, and the old copies stay there too.</p>
+   <div class="form" style="grid-template-columns:1fr 1fr;margin-top:10px"><div class="f"><span>Drive</span><div class="row"><b class="sp" style="word-break:break-all">${esc(st.hdDir || 'Not chosen yet')}</b><button class="btn s" id="hdp">${ic('folder')} Choose</button></div></div>
+   <label class="f">How often<select class="in" id="hdf">${[['7', 'Every week'], ['30', 'Every month']].map(([v, l]) => `<option value="${v}" ${String(st.hdEvery || 30) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+   <div class="row" style="margin-top:10px"><span class="mut sm sp">Last copy: ${st.hdLast ? esc(niceDate(st.hdLast)) : 'never'}${st.hdDir ? ` · next due ${esc(niceDate(hdDue()))}` : ''}</span><button class="btn pri" id="hdn">${ic('up')} Copy now</button></div></div>
   <div class="card"><h2>Backup and safety</h2><p class="mut sm">A copy is saved automatically every day on this laptop. Also copy it to a pen drive every week, so nothing is lost if the laptop breaks.</p>
    <div class="row" style="margin-top:10px"><button class="btn pri" id="bk">${ic('up')} Copy backup to pen drive</button><button class="btn" id="rs">Restore from backup</button><button class="btn" id="of">${ic('folder')} Open data folder</button></div></div>
   <div class="card"><h2>${S.sample ? 'Practice mode is on' : 'Shop data'}</h2><p class="mut sm">${S.sample ? 'When testing is finished, start the real shop. This removes all sample bills, items and staff, and keeps your shop details and PIN.' : 'Your real shop data. Only restore a backup if something went wrong.'}</p>
@@ -1311,11 +1336,11 @@ V.settings = () => {
   $$('[data-ch]').forEach(e => e.onchange = () => { const c = cats()[e.dataset.ch]; c.hsn = e.value.trim(); const n = S.items.filter(i => i.cat === c.name); n.forEach(i => i.hsn = c.hsn); log(`HSN for ${c.name} set to ${c.hsn} (${n.length} items updated)`); save(); toast(`${n.length} items updated`); });
   $$('[data-cg]').forEach(e => e.onchange = () => { const c = cats()[e.dataset.cg], old = c.gst; c.gst = +e.value; const n = S.items.filter(i => i.cat === c.name); n.forEach(i => i.gst = c.gst); log(`GST for ${c.name} changed ${old}% → ${c.gst}% (${n.length} items updated)`); save(); toast(`GST ${c.gst}% applied to ${n.length} items`); V.settings(); });
   $('#addc').onclick = () => { S.settings.cats = cats(); S.settings.cats.push({ name: 'New category ' + (cats().length + 1), hsn: '', gst: 18, icon: 'box', bg: '#eeeeea', fg: '#555b63' }); save(); V.settings(); };
-  $('#sv').onclick = () => { const p = $('#sp').value; if (p && !/^\d{4,6}$/.test(p)) return toast('PIN must be 4 to 6 digits', 'bad'); if (p && S.staff.some(s => s.pin === p)) return toast('A staff member already uses that PIN', 'bad');
-    Object.assign(st, { shop: $('#ss').value, ownerName: $('#so').value || 'Owner', address: $('#sa').value, phone: $('#sph').value, gstin: $('#sg').value.toUpperCase(), state: $('#sst').value, maxDisc: +$('#sd').value || 0, footer: $('#sf').value, website: $('#sw').value.trim(), email: $('#se').value.trim(), instagram: $('#si').value.trim(), facebook: $('#sfb').value.trim(), whatsapp: $('#swa').value.trim(), mapLink: $('#smap').value.trim(), amazon: $('#samz').value.trim(), flipkart: $('#sflp').value.trim(), meesho: $('#smee').value.trim(), indiamart: $('#sim').value.trim() }); if (p) { st.ownerPin = p; log('Owner PIN changed'); } user.name = st.ownerName; log('Shop settings changed'); save(); render(); toast('Saved'); };
+  $('#sv').onclick = () => { const p = $('#sp').value; if (p && !/^\d{4,6}$/.test(p)) return toast('PIN must be 4 to 6 digits', 'bad'); if (p && S.staff.some(s => pinIs(s.pin, p))) return toast('A staff member already uses that PIN', 'bad');
+    Object.assign(st, { shop: $('#ss').value, ownerName: $('#so').value || 'Owner', address: $('#sa').value, phone: $('#sph').value, gstin: $('#sg').value.toUpperCase(), state: $('#sst').value, maxDisc: +$('#sd').value || 0, footer: $('#sf').value, website: $('#sw').value.trim(), email: $('#se').value.trim(), instagram: $('#si').value.trim(), facebook: $('#sfb').value.trim(), whatsapp: $('#swa').value.trim(), mapLink: $('#smap').value.trim(), amazon: $('#samz').value.trim(), flipkart: $('#sflp').value.trim(), meesho: $('#smee').value.trim(), indiamart: $('#sim').value.trim() }); if (p) { st.ownerPin = H(p); log('Owner PIN changed'); } user.name = st.ownerName; log('Shop settings changed'); save(); render(); toast('Saved'); };
   $$('[data-sn]').forEach(e => e.onchange = () => { S.staff[e.dataset.sn].name = e.value; log('Staff name changed to ' + e.value); save(); });
   $$('[data-sr]').forEach(e => e.onchange = () => { S.staff[e.dataset.sr].role = e.value; save(); });
-  $$('[data-sp]').forEach(e => e.onchange = () => { const p = e.value.trim(), s = S.staff[e.dataset.sp]; if (!/^\d{4,6}$/.test(p) || p === st.ownerPin || S.staff.some(x => x !== s && x.pin === p)) { e.value = s.pin; return toast('PIN must be 4 to 6 digits and different from everyone else', 'bad'); } s.pin = p; log('PIN changed for ' + s.name); save(); });
+  $$('[data-sp]').forEach(e => e.onchange = () => { const p = e.value.trim(), s = S.staff[e.dataset.sp]; if (!p) return; if (!/^\d{4,6}$/.test(p) || pinIs(st.ownerPin, p) || S.staff.some(x => x !== s && pinIs(x.pin, p))) { e.value = ''; return toast('PIN must be 4 to 6 digits and different from everyone else', 'bad'); } s.pin = H(p); e.value = ''; e.placeholder = '✓ saved'; log('PIN changed for ' + s.name); save(); toast('New PIN saved for ' + s.name); });
   $('#slogo').onchange = async e => { const f = e.target.files[0]; if (!f) return; const img = new Image(), u = URL.createObjectURL(f); img.onload = () => { const k = Math.min(1, 256 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); st.logo = c.toDataURL('image/png'); URL.revokeObjectURL(u); log('Logo changed'); save(); render(); toast('Logo updated'); }; img.src = u; };
   if ($('#slogox')) $('#slogox').onclick = () => { delete st.logo; log('Logo reset'); save(); render(); };
   (async () => { try { let ds = await navigator.mediaDevices.enumerateDevices(); if (ds.some(d => d.kind === 'videoinput' && !d.label)) { const t = await navigator.mediaDevices.getUserMedia({ video: true }); t.getTracks().forEach(x => x.stop()); ds = await navigator.mediaDevices.enumerateDevices(); } $('#scam2').innerHTML = '<option value="">Default camera</option>' + ds.filter(d => d.kind === 'videoinput').map((d, i) => `<option value="${esc(d.deviceId)}" ${d.deviceId === st.camId ? 'selected' : ''}>${esc(d.label || 'Camera ' + (i + 1))}</option>`).join(''); } catch (e) { } })();
@@ -1324,10 +1349,19 @@ V.settings = () => {
   $$('[data-sfc]').forEach(b => b.onclick = () => faceEnroll(S.staff[b.dataset.sfc]));
   $('#sab').onchange = e => { st.autoAdd = +e.target.value; log('Camera billing strictness changed'); save(); };
   $('#sapr').onchange = e => { st.autoPrint = e.target.checked; save(); };
+  if (API && API.printers) API.printers().then(list => { for (const [id, k] of [['#prb', 'printer'], ['#pra', 'printerA4']]) { const s = $(id); if (!s) continue; list.forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.label + (p.isDefault ? ' (default)' : ''); s.appendChild(o); }); s.value = st[k] || ''; if (st[k] && s.value !== st[k]) { const o = document.createElement('option'); o.value = st[k]; o.textContent = st[k] + ' (not connected now)'; s.appendChild(o); s.value = st[k]; } } if (!list.length) $('#prm').textContent = 'No printer found. Connect the printer and install its driver, then open Settings again.'; });
+  $('#hdp').onclick = async () => { if (!API) return; const d = await API.pickDir(); if (d) { st.hdDir = d; log('Hard drive backup folder set'); save(); V.settings(); } };
+  $('#hdf').onchange = e => { st.hdEvery = +e.target.value; save(); V.settings(); };
+  $('#hdn').onclick = () => hdBackup(true).then(() => V.settings());
+  $('#prb').onchange = e => { st.printer = e.target.value; log('Bill printer set to ' + (st.printer || 'default')); save(); };
+  $('#pra').onchange = e => { st.printerA4 = e.target.value; save(); };
+  $('#prauto').onchange = e => { st.autoPrint = e.target.checked; save(); };
+  $('#prt1').onclick = () => { const html = receiptHtml(demoBill(), 'TEST PRINT'); printHtml(html, !!st.printer, billSize(demoBill())); $('#prm').textContent = 'Sent to the printer.'; };
+  if (API && API.keysInfo) API.keysInfo().then(k => { const e = $('#dsf'); if (e) { e.innerHTML = k.code ? `<span class="tag warn">Recovery key not written down yet</span><button class="btn pri s" id="dsk">Show recovery key</button>` : '<span class="tag ok">Locked · recovery key saved</span>'; if ($('#dsk')) $('#dsk').onclick = () => recoveryKeyPrompt(true); } }); else if ($('#dsf')) $('#dsf').innerHTML = '<span class="mut">Works in the installed software.</span>';
   $$('[data-sl]').forEach(b => b.onclick = () => { const s = S.staff[b.dataset.sl]; s.left = !s.left; log(`${s.name} ${s.left ? 'left the job' : 're-joined'}`); save(); V.settings(); });
-  $('#adds').onclick = () => { const n = S.staff.length + 1; let pin; do pin = String(1000 + Math.floor(Math.random() * 9000)); while (pin === st.ownerPin || S.staff.some(s => s.pin === pin)); S.staff.push({ id: 'S' + Date.now(), name: 'New staff', role: 'Sales', code: 'EMP-' + String(n).padStart(3, '0'), pin }); log('Added a staff member'); save(); V.settings(); };
+  $('#adds').onclick = () => { const n = S.staff.length + 1; let pin; do pin = String(1000 + Math.floor(Math.random() * 9000)); while (pinIs(st.ownerPin, pin) || S.staff.some(s => pinIs(s.pin, pin))); S.staff.push({ id: 'S' + Date.now(), name: 'New staff', role: 'Sales', code: 'EMP-' + String(n).padStart(3, '0'), pin: H(pin) }); log('Added a staff member'); save(); V.settings(); modal({ title: 'New staff PIN', body: `<p>The PIN for the new staff member is</p><p style="font-size:34px;font-weight:800;letter-spacing:6px">${pin}</p><p class="mut">Write it down and give it to them. It is not shown again; you can always set a new one here.</p>`, foot: '<button class="btn pri" data-close>Done</button>' }); };
   $('#bk').onclick = async () => { if (!API) return toast('Backup works in the installed software', 'bad'); await flush(); const r = await API.backupToFolder(); if (r) { log('Backup copied to ' + r); toast('Backup saved: ' + r); } };
-  $('#rs').onclick = () => { if (!API) return toast('Restore works in the installed software', 'bad'); ask('Restore from a backup?', 'Everything now in the software will be replaced by the backup. A copy of the current data is kept first, just in case.', 'Choose backup file', async () => { try { const t = await API.restore(); if (!t) return; S = JSON.parse(t); log('Restored from backup'); await flush(); render(); toast('Backup restored'); } catch (e) { toast('That file is not a valid backup', 'bad'); } }, true); };
+  $('#rs').onclick = () => { if (!API) return toast('Restore works in the installed software', 'bad'); ask('Restore from a backup?', 'Everything now in the software will be replaced by the backup. A copy of the current data is kept first, just in case.', 'Choose backup file', async () => { const t = await restoreFromFile(); if (t) { S = JSON.parse(t); log('Restored from backup'); await flush(); render(); toast('Backup restored'); } }, true); };
   $('#of').onclick = () => API ? API.openFolder() : toast('Works in the installed software', 'bad');
   $('#real').onclick = () => ownerCheck('Start the real shop', goLive);
   $('#resample').onclick = () => ask(S.sample ? 'Reload practice data?' : 'Switch to practice data?', S.sample ? 'Practice data will be reset to the start.' : 'Your real data will be replaced with practice data. Make a pen drive backup first!', 'Yes', () => { const keep = { ...st }; delete keep.cats; S = sample(); Object.assign(S.settings, { ...keep, cash0: S.settings.cash0, capital: S.settings.capital, openStock: S.settings.openStock }); save(); render(); toast('Practice data loaded'); }, !S.sample);
@@ -1357,6 +1391,67 @@ addEventListener('keydown', e => {
 let idle = 0; addEventListener('pointerdown', () => idle = 0); addEventListener('keydown', () => idle = 0);
 setInterval(() => { if (user && !HOME && ++idle >= 10) { log('Locked after 10 minutes idle'); user = null; closeModal(); render(); } }, 60000);
 addEventListener('beforeunload', () => { clearTimeout(saveTimer); if (S) { const t = JSON.stringify(S); if (API) API.save(t); else try { localStorage.setItem('sushree-shop', t); } catch (e) { } } });
+
+// ---------- data safety: recovery key, broken file, restore ----------
+function askCode(title, text) {
+  return new Promise(res => modal({ title, body: `<p>${text}</p><label class="f">Recovery key (20 letters and numbers)<input class="in" id="rk" autocomplete="off" placeholder="ABCD-EFGH-JKMN-PQRS-TUVW" style="font-size:18px;letter-spacing:2px;text-transform:uppercase"></label>`,
+    foot: `<button class="btn" data-close id="rkx">Cancel</button><button class="btn pri" id="rkok">Open</button>`,
+    onOpen: () => { $('#rk').focus(); $('#rkx').onclick = () => { closeModal(); res(null); }; const go = () => { const v = $('#rk').value.trim(); if (v.replace(/[^a-z0-9]/gi, '').length < 20) return toast('The recovery key has 20 letters and numbers', 'bad'); closeModal(); res(v); }; $('#rkok').onclick = go; $('#rk').onkeydown = e => e.key === 'Enter' && go(); } }));
+}
+async function restoreFromFile() {
+  const r = await API.restore(); if (!r) return null;
+  if (r.text) return r.text;
+  if (!r.needCode) { toast(r.error || 'That file is not a valid backup', 'bad'); return null; }
+  for (let i = 0; i < 3; i++) {
+    const code = await askCode('This backup is locked', 'It was made on another laptop, or before the keys on this laptop changed. Type the recovery key you wrote down.'); if (!code) return null;
+    const x = await API.restoreCode(r.file, code); if (x.text) return x.text; toast(x.error || 'That recovery key is not right', 'bad');
+  }
+  return null;
+}
+function plainScreen(html) { $('#app').innerHTML = `<div style="height:100vh;overflow:auto"><div class="setup"><div class="row" style="margin-bottom:22px">${logo()}<b>Sushree Ceramics</b></div>${html}</div></div>`; }
+function recoveryScreen() {
+  plainScreen(`<h1>Unlock your shop</h1><p class="mut">The shop data on this laptop is locked, and this laptop's own keys are missing (this happens after Windows is reinstalled or the software's settings are deleted). Type the recovery key you wrote down when the shop was set up.</p><div class="card" style="margin-top:16px"><label class="f">Recovery key<input class="in" id="rk" autocomplete="off" style="font-size:20px;letter-spacing:2px;text-transform:uppercase" placeholder="ABCD-EFGH-JKMN-PQRS-TUVW"></label><div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn pri big" id="rkok">Unlock</button></div><p class="mut sm" id="rkm"></p></div>`);
+  $('#rk').focus();
+  $('#rkok').onclick = async () => { $('#rkm').textContent = 'Checking…'; const r = await API.keysRecover($('#rk').value); if (r === true) reloadApp(); else $('#rkm').textContent = (r && r.error) || 'That recovery key is not right'; };
+}
+function brokenScreen(list) {
+  plainScreen(`<h1>Your shop file could not be opened</h1><p class="mut">Nothing has been changed or deleted. Choose the newest backup below to carry on. The broken file stays in the data folder.</p>
+   <div class="card" style="margin-top:16px">${list.length ? list.map(n => `<div class="row" style="padding:8px 0;border-bottom:1px solid #f1efea"><b>${esc(n.replace(/^shop-data-|\.sce$/g, '').replace(/^before-restore-(\d+)$/, (_, x) => 'Before a restore, ' + new Date(+x).toLocaleString('en-IN')))}</b><span class="sp"></span><button class="btn s pri" data-bk="${esc(n)}">Use this backup</button></div>`).join('') : '<p>No daily backups on this laptop.</p>'}
+   <div class="row" style="margin-top:14px"><button class="btn" id="bpen">Restore from pen drive</button></div></div>`);
+  const use = t => { S = JSON.parse(t); for (const k of ['expenses', 'closings', 'adjustments', 'cart']) S[k] = S[k] || []; flush().then(() => { log('Restored after the shop file could not be opened'); render(); toast('Backup restored'); }); };
+  $$('[data-bk]').forEach(b => b.onclick = async () => { const t = await API.openDaily(b.dataset.bk); if (t) use(t); else toast('That backup could not be opened either. Try an older one.', 'bad'); });
+  $('#bpen').onclick = async () => { const t = await restoreFromFile(); if (t) use(t); };
+}
+// Shown to the owner until the recovery key is written down and checked.
+async function recoveryKeyPrompt(force) {
+  if (!API || HOME || !user || user.role !== 'owner' || $('#pop').innerHTML) return;
+  const k = await API.keysInfo(); if (!k.code) return force && toast('Your recovery key is already saved. For safety it cannot be shown again.');
+  const groups = k.code.split('-');
+  modal({ title: 'Write down your recovery key', wide: true, body: `<p>Your shop data and every backup are now <b>locked</b>. If someone copies the file or the pen drive, they cannot read it.</p>
+   <p>If this laptop breaks or Windows is reinstalled, you need this key to open your backups on another laptop. <b>Nobody else has it, not even me.</b> Write it on paper and keep it in two safe places, for example at home and in your locker.</p>
+   <div class="rkey">${groups.map(g => `<span>${g}</span>`).join('')}</div>
+   <div class="row" style="margin:6px 0 14px"><button class="btn" id="rkp">${ic('print')} Print it</button></div>
+   <label class="f">To check, type the <b>last 4</b> letters of the key<input class="in" id="rkc" maxlength="4" style="width:140px;text-transform:uppercase;font-size:18px;letter-spacing:2px"></label>`,
+    foot: `<button class="btn" data-close>Remind me later</button><button class="btn pri" id="rkok">I have written it down</button>`,
+    onOpen: () => {
+      $('#rkp').onclick = () => printHtml(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:16px Segoe UI,Arial,sans-serif;margin:20mm}h1{font-size:22px}.k{font:bold 30px Consolas,monospace;letter-spacing:4px;border:2px solid #000;padding:14px;margin:18px 0;text-align:center}</style></head><body><h1>${esc(S.settings.shop)}: recovery key</h1><p>Keep this paper safe. It opens your shop backups on any laptop. Do not give it to staff.</p><div class="k">${esc(k.code)}</div><p>Made on ${esc(niceDate(today()))}.</p></body></html>`);
+      $('#rkok').onclick = async () => { if (await API.keysConfirm($('#rkc').value.trim())) { closeModal(); log('Recovery key written down and checked'); toast('Recovery key saved. Thank you!'); } else toast('The last 4 letters do not match. Please check the paper.', 'bad'); };
+    } });
+}
+
+// ----- hard drive backup: copies by itself when due and the drive is plugged in -----
+function hdDue() { const st = S.settings; if (!st.hdLast) return today(); const d = new Date(st.hdLast + 'T12:00'); d.setDate(d.getDate() + (st.hdEvery || 30)); return dstr(d); }
+async function hdBackup(manual) {
+  if (!API || !API.backupToDir || HOME || !S) return;
+  const st = S.settings; if (!st.hdDir) { if (manual) toast('Choose your hard drive first', 'bad'); return; }
+  if (!manual && hdDue() > today()) return;
+  if (!(await API.dirReady(st.hdDir))) { if (manual) toast('The hard drive is not plugged in', 'bad'); return; }
+  clearTimeout(saveTimer); await flush();
+  const r = await API.backupToDir(st.hdDir);
+  if (r) { st.hdLast = today(); log('Backup copied to hard drive'); save(); toast('Backup copied to your hard drive. You can unplug it.'); } else if (manual) toast('Could not copy the backup', 'bad');
+}
+setInterval(() => hdBackup(false).catch(() => { }), 3 * 60000);
+function hdReminder() { const st = S.settings; return API && st.hdDir && hdDue() <= today() ? `<div class="hdrem">${ic('alert')} Your ${st.hdEvery === 7 ? 'weekly' : 'monthly'} backup is due. Plug in your hard drive: it copies by itself.</div>` : ''; }
 
 // ---------- online sync and home view ----------
 // The shop laptop sends every change to the owner's own online account (Supabase). Billing never waits for it:
@@ -1400,6 +1495,13 @@ async function sb(path, opt = {}, again = true) {
   const t = await r.text(); return t ? JSON.parse(t) : null;
 }
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+// End-to-end lock for the online copy: the online account stores only locked data; the recovery key opens it.
+let CK = null;
+async function ckey() { if (!API || !API.cloudKey) return null; if (!CK) CK = await crypto.subtle.importKey('raw', await API.cloudKey(), 'AES-GCM', false, ['encrypt', 'decrypt']); return CK; }
+const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function enc(obj) { const k = await ckey(); if (!k) return obj; const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(JSON.stringify(obj)))); const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return { x: b64(out) }; }
+async function dec(d) { if (!d || typeof d.x !== 'string') return d; const k = await ckey(); if (!k) throw new Error('needs recovery key'); const u = unb64(d.x); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.subarray(0, 12) }, k, u.subarray(12)))); }
 
 // Everything the owner may want to see from home. Photos, faces and PINs stay on the shop laptop.
 function cloudRecords() {
@@ -1425,13 +1527,16 @@ async function cloudSync(force) {
   cloudSt.busy = true; drawCloud();
   try {
     const sent = S.syncSent || (S.syncSent = {}), seen = new Set(), up = [];
-    if (S.syncFor !== CLOUD.uid) { for (const k in sent) delete sent[k]; S.syncFor = CLOUD.uid; }
+    const kinfo = API && API.keysInfo ? await API.keysInfo() : null;
+    if (S.syncFor !== CLOUD.uid || (kinfo && S.syncSalt !== kinfo.salt)) { for (const k in sent) delete sent[k]; S.syncFor = CLOUD.uid; if (kinfo) S.syncSalt = kinfo.salt; CK = null; }
+    if (kinfo && !sent['crypto|shop']) up.push({ key: 'crypto|shop', h: kinfo.salt, row: { owner_id: CLOUD.uid, kind: 'crypto', id: 'shop', data: { v: 1, salt: kinfo.salt, check: kinfo.check } } });
+    seen.add('crypto|shop');
     for (const [k, id, d] of cloudRecords()) { const key = k + '|' + id; seen.add(key); const h = fnv(JSON.stringify(d)); if (force || sent[key] !== h) up.push({ key, h, row: { owner_id: CLOUD.uid, kind: k, id, data: d } }); }
     const del = Object.keys(sent).filter(k => !seen.has(k));
     cloudSt.pending = up.length + del.length; drawCloud();
     for (let i = 0; i < up.length; i += 300) {
       const ch = up.slice(i, i + 300);
-      await sb('/rest/v1/records?on_conflict=owner_id,kind,id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: ch.map(x => ({ ...x.row, updated_at: new Date().toISOString() })) });
+      await sb('/rest/v1/records?on_conflict=owner_id,kind,id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: await Promise.all(ch.map(async x => ({ ...x.row, data: x.row.kind === 'crypto' ? x.row.data : await enc(x.row.data), updated_at: new Date().toISOString() }))) });
       ch.forEach(x => sent[x.key] = x.h); cloudSt.pending -= ch.length; drawCloud();
     }
     const byKind = {}; del.forEach(k => { const i = k.indexOf('|'); (byKind[k.slice(0, i)] = byKind[k.slice(0, i)] || []).push(k.slice(i + 1)); });
@@ -1454,7 +1559,7 @@ async function cloudCommands() {
   for (const c of list) {
     let res;
     if (S.cmdDone.includes(c.id)) res = 'Done';
-    else { try { res = applyCmd(c.kind, c.data || {}); } catch (e) { res = 'Could not do it: ' + e.message; } S.cmdDone.push(c.id); if (S.cmdDone.length > 500) S.cmdDone.shift(); await flush(); }
+    else { try { res = applyCmd(c.kind, (await dec(c.data)) || {}); } catch (e) { res = 'Could not do it: ' + e.message; } S.cmdDone.push(c.id); if (S.cmdDone.length > 500) S.cmdDone.shift(); await flush(); }
     await sb(`/rest/v1/commands?id=eq.${c.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: { done_at: new Date().toISOString(), result: res } });
   }
   if (user && user.role === 'owner' && !['pos', 'design'].includes(view) && !$('#pop').innerHTML) render();
@@ -1477,7 +1582,7 @@ function applyCmd(kind, d) {
     if (kind === 'staff') {
       const s = S.staff.find(x => x.id === d.id); if (!s) throw new Error('staff not found');
       if (d.left !== undefined) { s.left = !!d.left; log(`${s.name} ${s.left ? 'blocked from the software' : 'allowed again'}`); }
-      if (d.pin) { if (!/^\d{4,6}$/.test(d.pin) || d.pin === S.settings.ownerPin || S.staff.some(x => x !== s && x.pin === d.pin)) throw new Error('that PIN cannot be used'); s.pin = d.pin; log(`PIN changed for ${s.name}`); }
+      if (d.pin) { if (!/^\d{4,6}$/.test(d.pin) || pinIs(S.settings.ownerPin, d.pin) || S.staff.some(x => x !== s && pinIs(x.pin, d.pin))) throw new Error('that PIN cannot be used'); s.pin = H(d.pin); log(`PIN changed for ${s.name}`); }
       return 'Saved';
     }
     if (kind === 'paid') { const s = S.sales.find(x => x.no === d.no); if (!s) throw new Error('bill not found'); s.paid = true; s.paidOn = today(); log(`Credit bill ${s.no} marked paid`); return 'Marked paid'; }
@@ -1487,7 +1592,7 @@ function applyCmd(kind, d) {
 }
 // Home laptop: send a request to the shop instead of changing data here.
 async function homeSend(kind, data, what) {
-  try { await sb('/rest/v1/commands', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: { owner_id: CLOUD.uid, kind, data } }); toast(what + ' sent to the shop. It changes there within a minute when the shop laptop is on.'); closeModal(); }
+  try { await sb('/rest/v1/commands', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: { owner_id: CLOUD.uid, kind, data: await enc(data) } }); toast(what + ' sent to the shop. It changes there within a minute when the shop laptop is on.'); closeModal(); }
   catch (e) { toast('Not sent: ' + friendly(e), 'bad'); }
 }
 // Full copy of the shop once a day, compressed, in parts small enough for the free plan (50 MB per file).
@@ -1504,7 +1609,7 @@ function backupText() {
 }
 async function cloudBackup() {
   if (!cloudOn() || HOME) return false;
-  const bytes = await gz(backupText()), n = Math.max(1, Math.ceil(bytes.length / PART)), base = `/storage/v1/object/backups/${CLOUD.uid}/`;
+  const bytes = API && API.packBackup ? await API.packBackup(backupText()) : await gz(backupText()), n = Math.max(1, Math.ceil(bytes.length / PART)), base = `/storage/v1/object/backups/${CLOUD.uid}/`;
   const put = (name, body, type) => sb(base + name, { method: 'POST', raw: true, headers: { 'x-upsert': 'true', 'Content-Type': type }, body });
   const upload = async dir => { for (let i = 0; i < n; i++) await put(`${dir}/part-${i}`, bytes.subarray(i * PART, (i + 1) * PART), 'application/octet-stream'); await put(`${dir}/info.json`, JSON.stringify({ parts: n, size: bytes.length, made: new Date().toISOString(), ver: APPVER }), 'application/json'); };
   await upload('latest');
@@ -1524,7 +1629,11 @@ async function cloudRestoreText() {
   const base = `/storage/v1/object/backups/${CLOUD.uid}/latest/`, info = await sb(base + 'info.json');
   const parts = []; for (let i = 0; i < info.parts; i++) parts.push(await sb(base + 'part-' + i, { bin: true }));
   const all = new Uint8Array(parts.reduce((x, p) => x + p.length, 0)); let o = 0; parts.forEach(p => { all.set(p, o); o += p.length; });
-  return gunzip(all);
+  if (!(API && API.unpackBackup)) return gunzip(all);
+  let r = await API.unpackBackup(all);
+  for (let i = 0; !r.text && r.needCode && i < 3; i++) { const code = await askCode('Online backup is locked', 'Type the recovery key you wrote down.'); if (!code) break; r = await API.unpackBackup(all, code); if (!r.text) toast(r.error || 'That recovery key is not right', 'bad'); }
+  if (!r.text) throw new Error(r.error || 'The backup could not be opened');
+  return r.text;
 }
 // ----- daily summary (made at day close, and again at 9:30 PM) -----
 function makeSummary(d) {
@@ -1576,17 +1685,32 @@ function drawOnline() {
     box.innerHTML = `<div class="grid g2"><div class="card"><h2>Connect to your online account</h2><p class="mut sm">Do this once on the shop laptop and once on your home laptop. You get the two codes from the steps I sent (Supabase, Project Settings › API).</p>
     <div class="form" style="margin-top:12px"><label class="f">Project URL<input class="in" id="cu" value="${esc(CLOUD?.url || '')}" placeholder="https://xxxx.supabase.co"></label><label class="f">Key (publishable or anon)<input class="in" id="ck" value="${esc(CLOUD?.key || '')}"></label>
     <label class="f">Email<input class="in" id="ce" value="${esc(CLOUD?.email || '')}" type="email"></label><label class="f">Password<input class="in" id="cpw" type="password"></label>
-    <label class="f">This laptop is<select class="in" id="cm"><option value="shop">The shop laptop (makes bills, sends data)</option><option value="home" ${CLOUD?.mode === 'home' || (API && /mac/i.test(navigator.platform)) ? 'selected' : ''}>My home laptop (only sees the shop)</option></select></label></div>
+    <label class="f">This laptop is<select class="in" id="cm"><option value="shop">The shop laptop (makes bills, sends data)</option><option value="home" ${CLOUD?.mode === 'home' || (API && /mac/i.test(navigator.platform)) ? 'selected' : ''}>My home laptop (only sees the shop)</option><option value="replace" ${CLOUD?.mode === 'replace' ? 'selected' : ''}>A new shop laptop (bring my shop back from the online backup)</option></select></label>
+    <label class="f" id="crkl">Recovery key (from the paper you wrote down)<input class="in" id="crk" autocomplete="off" style="text-transform:uppercase;letter-spacing:2px" placeholder="ABCD-EFGH-JKMN-PQRS-TUVW"></label></div>
     <div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn pri" id="cgo">Connect</button></div><p class="mut sm" id="cmsg"></p></div>
     <div class="card"><h2>What this does</h2><p>The shop laptop keeps working without internet. When the internet is on, every bill goes to your online account within seconds, and everything is sent when staff close the day.</p><p>Your home laptop then shows the dashboard, bills, stock, attendance, reports and the 9:30 PM summary. From home you can change prices, adjust stock, add expenses and block a staff member.</p><p class="mut sm">Product photos, faces and PINs stay on the shop laptop. A full backup copy with photos goes online once a day.</p></div></div>`;
+    const crkv = () => { $('#crkl').style.display = $('#cm').value === 'shop' || !API ? 'none' : ''; }; $('#cm').onchange = crkv; crkv();
     $('#cgo').onclick = async () => {
       const url = $('#cu').value.trim().replace(/\/+$/, ''), key = $('#ck').value.trim();
       if (!/^https?:\/\/[\w.-]+(:\d+)?$/.test(url) || !key) return toast('Paste the project URL and key exactly as shown', 'bad');
       $('#cgo').disabled = true; $('#cmsg').textContent = 'Connecting…';
       CLOUD = { url, key, mode: $('#cm').value, email: $('#ce').value.trim() };
-      try { await authCall('password', { email: CLOUD.email, password: $('#cpw').value }); await sb('/rest/v1/records?select=kind&limit=1'); }
+      try {
+        await authCall('password', { email: CLOUD.email, password: $('#cpw').value }); await sb('/rest/v1/records?select=kind&limit=1');
+        if (CLOUD.mode !== 'shop' && API && API.keysAdopt) {
+          const cr = (await sb('/rest/v1/records?kind=eq.crypto&select=data'))[0];
+          if (!cr) throw new Error('The shop laptop has not sent anything yet. Connect the shop laptop first.');
+          const a = await API.keysAdopt($('#crk').value, cr.data.salt, cr.data.check); if (a !== true) throw new Error((a && a.error) || 'That recovery key is not right');
+          CK = null;
+        }
+        if (CLOUD.mode === 'replace') {
+          $('#cmsg').textContent = 'Bringing your shop back…';
+          const x = JSON.parse(await cloudRestoreText()); if (!x.settings || !x.items) throw new Error('The online backup is not valid');
+          S = x; for (const k of ['expenses', 'closings', 'adjustments', 'cart']) S[k] = S[k] || []; CLOUD.mode = 'shop'; await cloudSave(); await flush(); log('Shop brought back from the online backup on a new laptop'); reloadApp(); return;
+        }
+      }
       catch (e) { $('#cmsg').textContent = friendly(e); $('#cgo').disabled = false; CLOUD.refresh = ''; await cloudSave(); return; }
-      if (CLOUD.mode === 'home') { toast('Connected. Loading your shop…'); location.reload(); return; }
+      if (CLOUD.mode === 'home') { toast('Connected. Loading your shop…'); reloadApp(); return; }
       log('Connected to online account ' + CLOUD.email); toast('Connected. Sending your shop data now.'); cloudSync(true).then(() => cloudBackup().catch(() => { })); drawOnline();
     };
     return;
@@ -1605,13 +1729,13 @@ function drawOnline() {
     CLOUD.updateBase = u; await cloudSave(); if (!API) return; $('#upm').textContent = 'Checking…';
     const r = await API.checkUpdate(); $('#upm').textContent = r.ready ? `Version ${r.ready.version} is ready. Close and open the software to use it.` : r.latest ? 'You have the newest version.' : r.error ? 'Could not check: ' + r.error : 'Paste the updates address first.';
   };
-  $('#cout').onclick = () => ask('Disconnect', 'Stop sending to the online account from this laptop? Nothing is deleted.', 'Disconnect', async () => { CLOUD.refresh = ''; CLOUD.access = ''; await cloudSave(); if (!HOME) log('Disconnected from online account'); if (HOME) location.reload(); else render(); });
+  $('#cout').onclick = () => ask('Disconnect', 'Stop sending to the online account from this laptop? Nothing is deleted.', 'Disconnect', async () => { CLOUD.refresh = ''; CLOUD.access = ''; await cloudSave(); if (!HOME) log('Disconnected from online account'); if (HOME) reloadApp(); else render(); });
   if (HOME) {
     $('#hrf').onclick = () => homePull(true);
     $('#hns').onclick = () => homeSend('note', { text: $('#hnote').value.trim() }, 'Message');
     $$('[data-blk]').forEach(b => b.onclick = () => { const s = S.staff.find(x => x.id === b.dataset.blk); homeSend('staff', { id: s.id, left: !s.left }, (s.left ? 'Allow ' : 'Block ') + s.name); });
     $$('[data-pin]').forEach(b => b.onclick = () => { const s = S.staff.find(x => x.id === b.dataset.pin); modal({ title: 'New PIN for ' + esc(s.name), body: `<label class="f">New PIN (4 to 6 digits)<input class="in" id="np" inputmode="numeric" maxlength="6"></label>`, foot: `<button class="btn" data-close>Cancel</button><button class="btn pri" id="npok">Send</button>`, onOpen: () => { $('#np').focus(); $('#npok').onclick = () => { const p = $('#np').value.trim(); if (!/^\d{4,6}$/.test(p)) return toast('PIN must be 4 to 6 digits', 'bad'); homeSend('staff', { id: s.id, pin: p }, 'New PIN for ' + s.name); }; } }); });
-    sb('/rest/v1/commands?order=id.desc&limit=15').then(l => { const e = $('#hcmd'); if (e) e.innerHTML = l.length ? `<table class="tbl"><tbody>${l.map(c => `<tr><td>${new Date(c.made_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(cmdText(c))}</td><td>${c.done_at ? `<span class="tag ok">${esc(c.result || 'Done')}</span>` : '<span class="tag warn">Waiting for shop laptop</span>'}</td></tr>`).join('')}</tbody></table>` : 'No requests yet.'; }).catch(e => { const x = $('#hcmd'); if (x) x.textContent = friendly(e); });
+    sb('/rest/v1/commands?order=id.desc&limit=15').then(async l => { for (const c of l) { try { c.data = await dec(c.data); } catch (e) { c.data = {}; } } const e = $('#hcmd'); if (e) e.innerHTML = l.length ? `<table class="tbl"><tbody>${l.map(c => `<tr><td>${new Date(c.made_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(cmdText(c))}</td><td>${c.done_at ? `<span class="tag ok">${esc(c.result || 'Done')}</span>` : '<span class="tag warn">Waiting for shop laptop</span>'}</td></tr>`).join('')}</tbody></table>` : 'No requests yet.'; }).catch(e => { const x = $('#hcmd'); if (x) x.textContent = friendly(e); });
   } else {
     $('#csn').onclick = () => cloudSync();
     $('#cbk').onclick = async () => { toast('Saving backup online…'); try { await cloudBackup(); toast('Backup saved online'); drawOnline(); } catch (e) { toast(friendly(e), 'bad'); } };
@@ -1638,7 +1762,7 @@ async function homePull(full) {
     const fresh = full || !homePulled, rec = fresh ? {} : HREC;
     for (let off = 0; ; off += 1000) {
       const rows = await sb(`/rest/v1/records?select=kind,id,data,updated_at${since ? '&updated_at=gt.' + encodeURIComponent(since) : ''}&order=kind.asc,id.asc&limit=1000&offset=${off}`);
-      rows.forEach(r => rec[r.kind + '|' + r.id] = r.data); if (rows.length < 1000) break;
+      for (const r of rows) rec[r.kind + '|' + r.id] = r.kind === 'crypto' ? r.data : await dec(r.data); if (rows.length < 1000) break;
     }
     HREC = rec; if (fresh) { CLOUD.fullAt = Date.now(); cloudSave(); }
     homePulled = Date.now(); cloudSt.err = '';
@@ -1674,9 +1798,11 @@ async function cloudStart() {
 (async () => {
   try { if (API) APPVER = (await API.info()).version; } catch (e) { }
   if (await cloudStart()) { window.__shop = { get S() { return S; }, render, get HOME() { return HOME; }, cloudSt }; if (S) render(); else $('#app').innerHTML = '<div class="empty" style="padding:80px">Loading your shop…</div>'; return; }
-  let text = null;
-  try { text = API ? await API.load() : localStorage.getItem('sushree-shop'); } catch (e) { }
+  let text = null, st0 = null;
+  try { if (API) { st0 = await API.load(); text = st0 && st0.text; } else text = localStorage.getItem('sushree-shop'); } catch (e) { }
+  if (st0 && st0.needRecovery) return recoveryScreen();
   try { S = text ? JSON.parse(text) : null; } catch (e) { S = null; }
+  if (st0 && st0.broken) return brokenScreen(st0.backups || []);
   if (!S || !S.settings) S = blank();
   for (const k of ['expenses', 'closings', 'adjustments', 'cart']) S[k] = S[k] || [];
   if (S.settings.website === undefined) Object.assign(S.settings, { website: 'sushree.org', instagram: '', facebook: '', whatsapp: '', email: '' });

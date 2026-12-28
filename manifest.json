@@ -1,10 +1,10 @@
 {
- "version": "2.0.3",
- "notes": "Smaller online backups, always inside the free plan",
+ "version": "2.1.0",
+ "notes": "Printer setup, locked data with recovery key, hard drive backup",
  "files": {
   "core.js": {
-   "sha": "89d735c9cf19dfbccca02b69d12c179ffe06fed84a6a2c1460e6736e02fb067b",
-   "size": 9762
+   "sha": "0211720b90bc15e2095d3c8bd2c243485a9909dee002b446a43e90d5755b9dfe",
+   "size": 16144
   },
   "icon.png": {
    "sha": "ca88d589638be7226cc968b19db8e924ee203cffb5b80b77e9375539636cb005",
@@ -287,24 +287,28 @@
    "size": 1212
   },
   "package.json": {
-   "sha": "c23005b735e8d4287656b8058b8723056cd4c4af7703ec653cbabde6d237913a",
+   "sha": "4011a2f096f96958d04fb5fa356d998695d8e7b90812ca59eaf937874e96ed8e",
    "size": 287
   },
   "preload.js": {
-   "sha": "871a6e7f312df1e5ccb84e7760c043e9e6b4ecd41f3e44f64b4cab6d0871ba3e",
-   "size": 986
+   "sha": "c092078288890c0fff3111068925bfdb538a2a9b26e4f03b95cb963d906c3452",
+   "size": 1972
   },
   "ui/app.js": {
-   "sha": "385a9a27e1233677bf4b4f655d5b03b23c023c5da513510d9a6ae5da4e8b1fc4",
-   "size": 212063
+   "sha": "9bb7a8c636315c6f6db7102fb6c3b2a0141bafa4180a17d8c9a73a4e097d3180",
+   "size": 229750
   },
   "ui/index.html": {
    "sha": "5dfc82ed70c149e2c99dd9226e60bddf5599be526b2f584d245476e4b71ec1e6",
    "size": 863
   },
   "ui/styles.css": {
-   "sha": "b0f4bee874df2f2054edda330318301f7ec781f5ecc37c6a5d29a8836a97526a",
-   "size": 19884
+   "sha": "d77e3cc458aa226b3a2a4d3d7cca1d219e9e8161eb539ac234039f82b69562ed",
+   "size": 20299
+  },
+  "vault.js": {
+   "sha": "4d3e817310f13750686142e4cdf8aaaf26a1c831f88eaf7c4c41e3f02879870c",
+   "size": 6691
   }
  }
 }
