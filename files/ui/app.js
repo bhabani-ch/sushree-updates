@@ -447,12 +447,29 @@ V.pos = () => {
   $('#scan').focus();
   if (photoItems().length) setTimeout(() => visModel().catch(() => {}), 1500);
 };
+const UPI_APPS = ['Paytm for Business', 'PhonePe Business', 'Google Pay for Business', 'BHIM / bank UPI', 'Other'];
+function upiCfg() { const u = S.settings.upi || {}; return { ...u, id: (u.id || S.settings.inv?.upiId || '').trim() }; }
+function upiOn() { const u = upiCfg(); return !!(u.on && u.id); }
+// Shows a big QR with the exact amount. The customer scans it, the money goes straight to your UPI account.
+// Nothing is charged by this software; it only records the payment number if you type it.
+function upiGate(total, done) {
+  if (!upiOn()) return done({});
+  const u = upiCfg(), no = 'INV-' + String(S.seq?.inv || 1).padStart(5, '0');
+  const link = `upi://pay?pa=${encodeURIComponent(u.id)}&pn=${encodeURIComponent(S.settings.shop || 'Shop')}&am=${total.toFixed(2)}&cu=INR&tn=${encodeURIComponent(no)}`;
+  modal({ title: 'Scan to pay ' + inr(total), body: `<div class="upibox"><div class="upiqr">${qrSvg(link)}</div><div class="upiside"><div class="upiamt">${inr(total)}</div><p class="mut">Customer scans with any UPI app: Paytm, PhonePe, Google Pay, BHIM.</p><p class="sm">Paid to <b>${esc(u.id)}</b>${u.app ? ' · ' + esc(u.app) : ''}</p>
+     <p class="snote">Check your ${esc(u.app || 'UPI')} phone or soundbox says the money came in, then press "Money received".</p>
+     ${u.askRef ? `<label class="f">Payment number (UTR), optional<input class="in" id="uref" inputmode="numeric" maxlength="22" placeholder="last 4 digits are enough"></label>` : ''}</div></div>`,
+    foot: `<button class="btn" id="uno">Not paid</button><button class="btn pri" id="uok">${ic('check')} Money received</button>`,
+    onOpen: pp => { pp.querySelector('#uok').onclick = () => { const ref = (pp.querySelector('#uref')?.value || '').replace(/\D/g, ''); closeModal(); done({ upiRef: ref, upiTo: u.id }); }; pp.querySelector('#uno').onclick = () => { closeModal(); toast('Bill not saved. Choose another way to pay.', 'bad'); }; pp.querySelector('#uok').focus(); } });
+}
 function checkout() {
   if (!S.cart.length) return;
+  if (payMode === 'UPI' && upiOn() && !checkout.ok) { const total = calc(S.cart).total; return upiGate(total, x => { checkout.ok = x; checkout(); }); }
+  const upx = checkout.ok || {}; checkout.ok = null;
   const short = S.cart.filter(l => item(l.id).stock < l.qty);
   if (short.length) return toast('Not enough stock: ' + short.map(l => item(l.id).name).join(', '), 'bad');
   if (payMode === 'Credit' && (!cust.name || !cust.phone)) return toast('Add customer name and phone for a credit sale', 'bad'), $('#custb').click();
-  const b = mkBill('INV', S.cart, { customer: cust.name || 'Walk-in customer', phone: cust.phone, gstin: cust.gstin, mode: payMode, paid: payMode !== 'Credit', by: user.name });
+  const b = mkBill('INV', S.cart, { customer: cust.name || 'Walk-in customer', phone: cust.phone, gstin: cust.gstin, mode: payMode, paid: payMode !== 'Credit', by: user.name, ...upx });
   b.lines.forEach(l => { const it = item(l.id); it.stock -= l.qty; l.batch = it.batch || ''; l.cost = it.cost; });
   S.sales.push(b); S.cart = []; cust = { name: '', phone: '', gstin: '' }; payMode = 'Cash';
   log(`Bill ${b.no} for ${inr(b.total)} (${b.mode})`);
@@ -528,7 +545,7 @@ function fitFrames(root) { $$('.bframe iframe', root).forEach(f => { const go = 
 function showBill(b, fresh) {
   let sz = billSize(b);
   const draw = () => { $('#bprev').innerHTML = billFrame(receiptHtml(b, null, sz), sz, 560); fitFrames($('#bprev')); };
-  modal({ title: fresh ? 'Bill saved' : 'Bill ' + esc(b.no), wide: true, body: `${fresh ? `<div class="row" style="margin-bottom:14px"><span class="tag ok">${ic('check', 14)} ${esc(b.no)}</span><span class="mut">${inr(b.total)} by ${esc(b.mode)}</span></div>` : ''}<div class="seg" id="bsz" style="margin-bottom:12px">${Object.entries(SIZES).map(([k, v]) => `<button class="${k === sz ? 'on' : ''}" data-sz="${k}">${v}</button>`).join('')}</div><div id="bprev" class="bwrap"></div>`,
+  modal({ title: fresh ? 'Bill saved' : 'Bill ' + esc(b.no), wide: true, body: `${fresh ? `<div class="row" style="margin-bottom:14px"><span class="tag ok">${ic('check', 14)} ${esc(b.no)}</span><span class="mut">${inr(b.total)} by ${esc(b.mode)}${b.upiRef ? ' · UPI no. ' + esc(b.upiRef) : ''}</span></div>` : ''}<div class="seg" id="bsz" style="margin-bottom:12px">${Object.entries(SIZES).map(([k, v]) => `<button class="${k === sz ? 'on' : ''}" data-sz="${k}">${v}</button>`).join('')}</div><div id="bprev" class="bwrap"></div>`,
     foot: `<button class="btn" data-close>Close</button><button class="btn pri" id="prt">${ic('print')} Print</button>`,
     onOpen: () => { draw(); $$('[data-sz]').forEach(x => x.onclick = () => { sz = x.dataset.sz; $$('[data-sz]').forEach(y => y.classList.toggle('on', y === x)); draw(); }); $('#prt').onclick = () => printHtml(receiptHtml(b, null, sz), false, sz); if (fresh) $('#prt').focus(); } });
 }
@@ -770,9 +787,10 @@ function drawSbr() {
   if ($('#sclr')) $('#sclr').onclick = () => { S.cart = []; save(); drawSbr(); };
   $$('[data-spay]').forEach(b => b.onclick = () => simplePay(b.dataset.spay));
 }
-function simplePay(mode) {
+function simplePay(mode, upx) {
   if (!S.cart.length) return;
-  const b = mkBill('INV', S.cart, { customer: 'Walk-in customer', phone: '', gstin: '', mode, paid: true, by: user.name, via: 'camera' });
+  if (mode === 'UPI' && upiOn() && !upx) return upiGate(calc(S.cart).total, x => simplePay(mode, x));
+  const b = mkBill('INV', S.cart, { customer: 'Walk-in customer', phone: '', gstin: '', mode, paid: true, by: user.name, via: 'camera', ...(upx || {}) });
   const short = [];
   b.lines.forEach(l => { const it = item(l.id); if (it.stock < l.qty) short.push(it.name); it.stock -= l.qty; l.cost = it.cost; });
   S.sales.push(b); S.cart = []; log(`Bill ${b.no} for ${inr(b.total)} (${mode})`);
@@ -1494,6 +1512,13 @@ V.settings = () => {
    <div class="form" style="grid-template-columns:1fr 1fr;margin-top:10px"><label class="f">Bill printer<select class="in" id="prb"><option value="">Laptop's default printer</option></select></label><label class="f">A4 / A5 printer<select class="in" id="pra"><option value="">Same as bill printer</option></select></label></div>
    <label class="chk" style="margin-top:8px"><input type="checkbox" id="prauto" ${st.autoPrint !== false ? 'checked' : ''}> Print every bill by itself after payment</label>
    <div class="row" style="margin-top:10px"><button class="btn" id="prt1">${ic('print')} Test print</button><span class="mut sm" id="prm"></span></div></div>
+  <div class="card upicard"><h2>${ic('upi', 20)} UPI payments <span class="tag ${upiOn() ? 'ok' : ''}">${upiOn() ? 'On' : 'Off for now'}</span></h2><p class="mut sm">For later, when your business phone and Paytm, PhonePe or Google Pay business account are ready. Billing works fine with this off.</p>
+   <label class="chk" style="margin-top:8px"><input type="checkbox" id="upon" ${S.settings.upi?.on ? 'checked' : ''}> Show a QR with the exact amount when a bill is paid by UPI</label>
+   <div class="form" style="grid-template-columns:1fr 1fr;margin-top:10px"><label class="f">Your business UPI ID<input class="in" id="upid" value="${esc(upiCfg().id)}" placeholder="sushree@paytm"></label>
+   <label class="f">Which app<select class="in" id="upapp"><option value="">Choose later</option>${UPI_APPS.map(a => `<option ${S.settings.upi?.app === a ? 'selected' : ''}>${a}</option>`).join('')}</select></label></div>
+   <label class="chk"><input type="checkbox" id="upref" ${S.settings.upi?.askRef ? 'checked' : ''}> Ask for the payment number (UTR) so you can match it with the app's statement</label>
+   <div class="row" style="margin-top:10px"><button class="btn" id="upt">${ic('upi')} Show a test QR of ₹1</button><button class="btn" id="upx">${ic('download')} UPI payments list (Excel)</button><span class="mut sm" id="upm"></span></div>
+   <p class="mut sm" style="margin-top:8px">Money goes straight from the customer to your bank. The software charges nothing and never sees your bank login. Automatic confirmation from Paytm or PhonePe can be added later, once you have the business account.</p></div>
   <div class="card"><h2>Data safety</h2><p class="mut sm">Your shop data and every backup are locked on this laptop. Only this software can open them, and only your recovery key opens them on another laptop.</p><div class="row" style="margin-top:10px" id="dsf"><span class="mut">Checking…</span></div></div>
   <div class="card"><h2>Hard drive backup</h2><p class="mut sm">Choose your external hard drive once. When a backup is due, just plug the drive in: a locked copy is saved on it by itself, and the old copies stay there too.</p>
    <div class="form" style="grid-template-columns:1fr 1fr;margin-top:10px"><div class="f"><span>Drive</span><div class="row"><b class="sp" style="word-break:break-all">${esc(st.hdDir || 'Not chosen yet')}</b><button class="btn s" id="hdp">${ic('folder')} Choose</button></div></div>
@@ -1527,6 +1552,17 @@ V.settings = () => {
   $('#prb').onchange = e => { st.printer = e.target.value; log('Bill printer set to ' + (st.printer || 'default')); save(); };
   $('#pra').onchange = e => { st.printerA4 = e.target.value; save(); };
   $('#prauto').onchange = e => { st.autoPrint = e.target.checked; save(); };
+  const upSave = () => {
+    const id = $('#upid').value.trim();
+    if (id && !/^[\w.\-]{2,}@[a-z][a-z0-9.\-]{1,}$/i.test(id)) return $('#upm').textContent = 'That UPI ID looks wrong. It is like name@paytm or 98xxxxxxxx@ybl';
+    st.upi = { on: $('#upon').checked, id, app: $('#upapp').value, askRef: $('#upref').checked };
+    if (id && st.inv && !st.inv.upiId) st.inv.upiId = id;
+    if (st.upi.on && !id) { $('#upm').textContent = 'Type your UPI ID to switch it on'; } else $('#upm').textContent = 'Saved';
+    log('UPI settings ' + (st.upi.on && id ? 'on' : 'off')); save();
+  };
+  ['#upon', '#upid', '#upapp', '#upref'].forEach(s => $(s).onchange = upSave);
+  $('#upt').onclick = () => { const id = $('#upid').value.trim(); if (!id) return $('#upm').textContent = 'Type your UPI ID first'; const was = st.upi; st.upi = { ...(was || {}), on: true, id }; upiGate(1, () => toast('Test done. Check ₹1 reached your account.')); st.upi = was; };
+  $('#upx').onclick = () => { const rows = S.sales.filter(b => b.mode === 'UPI'); excel('UPI payments', { 'UPI payments': [['Date', 'Time', 'Bill', 'Customer', 'Amount', 'Payment number (UTR)', 'Paid to'], ...rows.map(b => [b.date, b.time, b.no, b.customer, b.total, b.upiRef || '', b.upiTo || ''])] }); };
   $('#prt1').onclick = () => { const html = receiptHtml(demoBill(), 'TEST PRINT'); printHtml(html, !!st.printer, billSize(demoBill())); $('#prm').textContent = 'Sent to the printer.'; };
   if (API && API.keysInfo) API.keysInfo().then(k => { const e = $('#dsf'); if (e) { e.innerHTML = k.code ? `<span class="tag warn">Recovery key not written down yet</span><button class="btn pri s" id="dsk">Show recovery key</button>` : '<span class="tag ok">Locked · recovery key saved</span>'; if ($('#dsk')) $('#dsk').onclick = () => recoveryKeyPrompt(true); } }); else if ($('#dsf')) $('#dsf').innerHTML = '<span class="mut">Works in the installed software.</span>';
   $$('[data-sl]').forEach(b => b.onclick = () => { const s = S.staff[b.dataset.sl]; s.left = !s.left; log(`${s.name} ${s.left ? 'left the job' : 're-joined'}`); save(); V.settings(); });
