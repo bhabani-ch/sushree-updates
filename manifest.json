@@ -1,6 +1,6 @@
 {
- "version": "2.0.2",
- "notes": "Small fixes",
+ "version": "2.0.3",
+ "notes": "Smaller online backups, always inside the free plan",
  "files": {
   "core.js": {
    "sha": "89d735c9cf19dfbccca02b69d12c179ffe06fed84a6a2c1460e6736e02fb067b",
@@ -287,7 +287,7 @@
    "size": 1212
   },
   "package.json": {
-   "sha": "d0e10657700f3d772780e42ad70d9ace09965937a0a3161bb2794f630357f19a",
+   "sha": "c23005b735e8d4287656b8058b8723056cd4c4af7703ec653cbabde6d237913a",
    "size": 287
   },
   "preload.js": {
@@ -295,8 +295,8 @@
    "size": 986
   },
   "ui/app.js": {
-   "sha": "ab9b981c46b5b41423028ebd6e82b06bed31af20a48caef6d1966190c145ab26",
-   "size": 208830
+   "sha": "385a9a27e1233677bf4b4f655d5b03b23c023c5da513510d9a6ae5da4e8b1fc4",
+   "size": 212063
   },
   "ui/index.html": {
    "sha": "5dfc82ed70c149e2c99dd9226e60bddf5599be526b2f584d245476e4b71ec1e6",

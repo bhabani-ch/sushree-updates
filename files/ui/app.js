@@ -1396,13 +1396,15 @@ async function sb(path, opt = {}, again = true) {
   if (r.status === 401 && again) { CLOUD.exp = 0; return sb(path, opt, false); }
   if (!r.ok) { const t = await r.text(); let m = t; try { const j = JSON.parse(t); m = (j.code ? j.code + ' ' : '') + (j.message || j.error || t); } catch (e) { } throw new Error(m || 'Online error ' + r.status); }
   if (opt.text) return r.text();
+  if (opt.bin) return new Uint8Array(await r.arrayBuffer());
   const t = await r.text(); return t ? JSON.parse(t) : null;
 }
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 // Everything the owner may want to see from home. Photos, faces and PINs stay on the shop laptop.
 function cloudRecords() {
-  const out = [], add = (k, id, d) => out.push([k, String(id), d]);
+  const cut = dstr(new Date(Date.now() - 3 * 365.25 * 864e5)); // keep 3 years online so the free plan never fills up; older data stays on the laptop and in backups
+  const out = [], add = (k, id, d) => { if (d && typeof d.date === 'string' && d.date < cut) return; out.push([k, String(id), d]); };
   for (const k of ['expenses', 'adjustments']) S[k].forEach(e => { if (!e.rid) e.rid = newId(k[0].toUpperCase()); });
   S.sales.forEach(b => add('sale', b.no, b)); S.returns.forEach(b => add('return', b.no, b));
   S.purchases.forEach(b => { const { photo, ...r } = b; add('purchase', b.no, { ...r, hasPhoto: !!photo }); });
@@ -1488,13 +1490,41 @@ async function homeSend(kind, data, what) {
   try { await sb('/rest/v1/commands', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: { owner_id: CLOUD.uid, kind, data } }); toast(what + ' sent to the shop. It changes there within a minute when the shop laptop is on.'); closeModal(); }
   catch (e) { toast('Not sent: ' + friendly(e), 'bad'); }
 }
-// Full copy of the shop file (with photos) once a day, so a broken laptop loses nothing.
+// Full copy of the shop once a day, compressed, in parts small enough for the free plan (50 MB per file).
+// Kept online: the latest copy plus one copy from the start of each of the last 3 months.
+// Attendance photos older than 30 days and supplier bill photos older than 90 days are left out of the
+// online copy only (they stay on the laptop and in pen drive backups), so it stays well inside 1 GB.
+const PART = 40 * 1024 * 1024;
+async function gz(text) { return new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); }
+async function gunzip(bytes) { return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); }
+function backupText() {
+  const c30 = dstr(new Date(Date.now() - 30 * 864e5)), c90 = dstr(new Date(Date.now() - 90 * 864e5));
+  const { syncSent, ...rest } = S;
+  return JSON.stringify({ ...rest, att: S.att.map(a => a.date < c30 && a.pics && Object.keys(a.pics).length ? { ...a, pics: {} } : a), purchases: S.purchases.map(p => p.date < c90 && p.photo ? { ...p, photo: '' } : p) });
+}
 async function cloudBackup() {
   if (!cloudOn() || HOME) return false;
-  const body = JSON.stringify(S), m = today().slice(0, 7);
-  for (const name of ['shop-data-latest.json', `shop-data-${m}.json`])
-    await sb(`/storage/v1/object/backups/${CLOUD.uid}/${name}`, { method: 'POST', raw: true, headers: { 'x-upsert': 'true', 'Content-Type': 'application/json' }, body });
-  S.settings.cloudBackupAt = new Date().toISOString(); save(); return true;
+  const bytes = await gz(backupText()), n = Math.max(1, Math.ceil(bytes.length / PART)), base = `/storage/v1/object/backups/${CLOUD.uid}/`;
+  const put = (name, body, type) => sb(base + name, { method: 'POST', raw: true, headers: { 'x-upsert': 'true', 'Content-Type': type }, body });
+  const upload = async dir => { for (let i = 0; i < n; i++) await put(`${dir}/part-${i}`, bytes.subarray(i * PART, (i + 1) * PART), 'application/octet-stream'); await put(`${dir}/info.json`, JSON.stringify({ parts: n, size: bytes.length, made: new Date().toISOString(), ver: APPVER }), 'application/json'); };
+  await upload('latest');
+  const m = today().slice(0, 7);
+  if (S.settings.cloudMonth !== m) { await upload(m); S.settings.cloudMonth = m; await pruneBackups().catch(() => { }); }
+  S.settings.cloudBackupAt = new Date().toISOString(); S.settings.cloudBackupMB = r2(bytes.length / 1048576); save(); return true;
+}
+async function listBackups(prefix) { return (await sb('/storage/v1/object/list/backups', { method: 'POST', body: { prefix, limit: 1000, sortBy: { column: 'name', order: 'asc' } } })) || []; }
+async function pruneBackups() {
+  const top = await listBackups(CLOUD.uid);
+  const months = top.map(x => x.name).filter(x => /^\d{4}-\d{2}$/.test(x)).sort();
+  const drop = top.filter(x => /^shop-data-.*\.json$/.test(x.name)).map(x => `${CLOUD.uid}/${x.name}`);
+  for (const mo of months.slice(0, Math.max(0, months.length - 3))) (await listBackups(`${CLOUD.uid}/${mo}`)).forEach(f => drop.push(`${CLOUD.uid}/${mo}/${f.name}`));
+  if (drop.length) await sb('/storage/v1/object/backups', { method: 'DELETE', body: { prefixes: drop } });
+}
+async function cloudRestoreText() {
+  const base = `/storage/v1/object/backups/${CLOUD.uid}/latest/`, info = await sb(base + 'info.json');
+  const parts = []; for (let i = 0; i < info.parts; i++) parts.push(await sb(base + 'part-' + i, { bin: true }));
+  const all = new Uint8Array(parts.reduce((x, p) => x + p.length, 0)); let o = 0; parts.forEach(p => { all.set(p, o); o += p.length; });
+  return gunzip(all);
 }
 // ----- daily summary (made at day close, and again at 9:30 PM) -----
 function makeSummary(d) {
@@ -1563,7 +1593,7 @@ function drawOnline() {
   }
   box.innerHTML = `<div class="grid g2"><div class="card"><h2>${HOME ? 'Home laptop' : 'Shop laptop'}: connected</h2><p class="mut sm">${esc(CLOUD.email)} · ${esc(CLOUD.url.replace(/^https?:\/\//, ''))}</p>
    <div style="margin:14px 0;font-size:16px" class="status">${cloudLabel()}</div>${cloudSt.err ? `<p class="tag warn" style="display:inline-block">${esc(cloudSt.err)}</p>` : ''}
-   ${HOME ? '' : `<p class="mut sm">Last full backup online: ${S.settings.cloudBackupAt ? ago(Date.parse(S.settings.cloudBackupAt)) : 'not yet'}</p>`}
+   ${HOME ? '' : `<p class="mut sm">Last full backup online: ${S.settings.cloudBackupAt ? ago(Date.parse(S.settings.cloudBackupAt)) + ` (${S.settings.cloudBackupMB} MB)` : 'not yet'}. Online space used stays inside the free plan.</p>`}
    <div class="row" style="margin-top:12px;flex-wrap:wrap">${HOME ? `<button class="btn pri" id="hrf">${ic('up')} Refresh now</button>` : `<button class="btn pri" id="csn">${ic('up')} Sync now</button><button class="btn" id="cbk">Save full backup online</button><button class="btn" id="crs">Restore from online backup</button>`}<button class="btn" id="cout">Disconnect</button></div>
    <h2 style="margin-top:22px">Updates</h2><p class="mut sm">Version ${esc(APPVER)}. New versions download by themselves and start the next time the software opens. Leave the address empty to use the normal one.</p>
    <div class="row" style="margin-top:8px"><input class="in sp" id="upb" value="${esc(CLOUD.updateBase || '')}" placeholder="https://…"><button class="btn" id="upc">Check now</button></div><p class="mut sm" id="upm"></p></div>
@@ -1586,7 +1616,7 @@ function drawOnline() {
     $('#csn').onclick = () => cloudSync();
     $('#cbk').onclick = async () => { toast('Saving backup online…'); try { await cloudBackup(); toast('Backup saved online'); drawOnline(); } catch (e) { toast(friendly(e), 'bad'); } };
     $('#crs').onclick = () => ownerCheck('Restore shop data from the online backup', () => ask('Restore from online backup', 'This replaces the data on this laptop with the last online backup. A copy of the current data is kept in the Backups folder first.', 'Restore', async () => {
-      try { const t = await sb(`/storage/v1/object/backups/${CLOUD.uid}/shop-data-latest.json`, { text: true }); const x = JSON.parse(t); if (!x.settings || !x.items) throw new Error('backup file is not valid'); if (API && API.keepCopy) await API.keepCopy(); S = x; await flush(); log('Restored from online backup'); user = null; render(); toast('Restored'); } catch (e) { toast(friendly(e), 'bad'); }
+      try { const t = await cloudRestoreText(); const x = JSON.parse(t); if (!x.settings || !x.items) throw new Error('backup file is not valid'); if (API && API.keepCopy) await API.keepCopy(); S = x; await flush(); log('Restored from online backup'); user = null; render(); toast('Restored'); } catch (e) { toast(friendly(e), 'bad'); }
     }, true));
   }
 }
@@ -1603,12 +1633,14 @@ function homeBuild() {
 }
 async function homePull(full) {
   try {
+    if (!full && homePulled && Date.now() - (CLOUD.fullAt || 0) > 7 * 864e5) full = true; // once a week, also catch removed entries
     const since = !full && homePulled ? new Date(homePulled - 120000).toISOString() : '';
-    if (full || !homePulled) HREC = {};
+    const fresh = full || !homePulled, rec = fresh ? {} : HREC;
     for (let off = 0; ; off += 1000) {
       const rows = await sb(`/rest/v1/records?select=kind,id,data,updated_at${since ? '&updated_at=gt.' + encodeURIComponent(since) : ''}&order=kind.asc,id.asc&limit=1000&offset=${off}`);
-      rows.forEach(r => HREC[r.kind + '|' + r.id] = r.data); if (rows.length < 1000) break;
+      rows.forEach(r => rec[r.kind + '|' + r.id] = r.data); if (rows.length < 1000) break;
     }
+    HREC = rec; if (fresh) { CLOUD.fullAt = Date.now(); cloudSave(); }
     homePulled = Date.now(); cloudSt.err = '';
     const prev = S && Object.keys(S.summaries || {}).length; S = homeBuild(); user = user || { name: S.settings.ownerName || 'Owner', role: 'owner' };
     kvSet('home-cache', JSON.stringify({ at: homePulled, rec: HREC }));
