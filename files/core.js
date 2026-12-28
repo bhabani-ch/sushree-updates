@@ -175,7 +175,15 @@ app.whenReady().then(() => {
   });
 
   // Small files kept outside the shop data, also locked: the online sign-in and the home view's copy of the shop.
-  const KV = { cloud: path.join(app.getPath('userData'), 'cloud.json'), 'home-cache': path.join(app.getPath('userData'), 'home-cache.json') };
+  const KV = { cloud: path.join(app.getPath('userData'), 'cloud.json'), 'home-cache': path.join(app.getPath('userData'), 'home-cache.json'), cctv: path.join(app.getPath('userData'), 'cctv.json') };
+  // CCTV: pictures from the shop's recorder. The recorder login never leaves this laptop.
+  const cctv = require(path.join(ROOT, 'cctv.js'));
+  ipcMain.handle('cctv:snap', async (_e, ch, test) => {
+    try {
+      const cfg = test || JSON.parse(vault.openFile(fs.readFileSync(KV.cctv)));
+      return { jpg: new Uint8Array(await cctv.snap(cfg, ch)) };
+    } catch (e) { return { error: e.code === 'ENOENT' ? 'Set up the recorder first' : (e.message || String(e)) }; }
+  });
   ipcMain.handle('kv:get', (_e, name) => { try { return KV[name] && fs.existsSync(KV[name]) ? vault.openFile(fs.readFileSync(KV[name])) : null; } catch { return null; } });
   ipcMain.handle('kv:set', (_e, { name, text }) => {
     if (!KV[name]) return false;

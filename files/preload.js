@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('shop', {
   info: () => ipcRenderer.invoke('app:info'),
   reload: () => ipcRenderer.invoke('app:reload'),
   kvGet: name => ipcRenderer.invoke('kv:get', name),
+  cctvSnap: (ch, test) => ipcRenderer.invoke('cctv:snap', ch, test),
   kvSet: (name, text) => ipcRenderer.invoke('kv:set', { name, text }),
   keepCopy: () => ipcRenderer.invoke('data:keepCopy'),
   pickDir: () => ipcRenderer.invoke('backup:pickDir'),

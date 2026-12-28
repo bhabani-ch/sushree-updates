@@ -225,14 +225,14 @@ function ownerCheck(reason, fn) {
 
 const NAV = [
   ['Shop floor', [['pos', 'New bill', 'cart', 'all', 'F2'], ['bills', 'Bills', 'receipt', 'all'], ['returns', 'Returns', 'ret', 'all'], ['att', 'Attendance', 'clock', 'all'], ['close', 'Day close', 'wallet', 'all']]],
-  ['Owner', [['dash', 'Dashboard', 'home', 'owner'], ['items', 'Items', 'box', 'owner'], ['labels', 'Labels', 'tag', 'owner'], ['quote', 'Budget list', 'bag', 'owner'], ['purchase', 'Purchases', 'truck', 'owner'], ['stock', 'Stock report', 'chart', 'owner'], ['summary', 'Daily summary', 'sun', 'owner']]],
+  ['Owner', [['dash', 'Dashboard', 'home', 'owner'], ['items', 'Items', 'box', 'owner'], ['labels', 'Labels', 'tag', 'owner'], ['quote', 'Budget list', 'bag', 'owner'], ['purchase', 'Purchases', 'truck', 'owner'], ['stock', 'Stock report', 'chart', 'owner'], ['summary', 'Daily summary', 'sun', 'owner'], ['cctv', 'CCTV live', 'camera', 'owner']]],
   ['Accounts', [['gst', 'GST files', 'file', 'owner'], ['vouchers', 'Vouchers & day book', 'edit', 'owner'], ['ledgers', 'Ledgers & dues', 'list', 'owner'], ['books', 'Profit & balance sheet', 'scale', 'owner'], ['expenses', 'Expenses', 'wallet', 'owner'], ['audit', 'Activity log', 'list', 'owner'], ['design', 'Bill design', 'receipt', 'owner'], ['online', 'Online and home', 'up', 'owner'], ['settings', 'Settings', 'gear', 'owner']]]
 ];
 const HOME_HIDE = ['pos', 'returns', 'labels', 'purchase', 'design', 'settings', 'close'];
 const TITLES = Object.fromEntries(NAV.flatMap(g => g[1]).map(n => [n[0], n[1]]));
 
 function render() {
-  stopCam();
+  stopCam(); if (view !== 'cctv') try { camStop(); } catch (e) { }
   if (HOME) user = user || { name: S.settings.ownerName || 'Owner', role: 'owner' };
   if (!S.settings.ownerPin) return setup();
   hashPins();
@@ -1467,6 +1467,186 @@ V.books = () => {
     'Day book': [['Date', 'Type', 'Number', 'Party', 'Details', 'Ledger', 'Debit', 'Credit'], ...A.E.filter(e => e.date >= A.from && e.date <= A.to).flatMap(e => e.lines.map(x => [e.date, e.type, e.no, e.party, e.note, x.l, x.a > 0 ? x.a : '', x.a < 0 ? -x.a : '']))] });
 };
 
+// ----- CCTV live view -----
+// Shop laptop: takes pictures from the recorder over the shop network and sends them straight to the home laptop
+// (peer to peer, locked, like a video call). The online account only passes the "hello" between the two laptops.
+// If a direct link is not possible, the home laptop gets a still picture every few seconds through the online account.
+const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+const CAM_SIG_MAX = 90e3, CAM_SESSION = 30 * 60e3;
+let CC = null, camPc = null, camAns = null, camSid = '', camLoop = null, camHomeT = null, camShopT = null, camLastSid = '', camShown = {}, camWant = { chs: [], w: 640, fps: 3 }, camStillAt = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const camList = () => (S.settings.cctvCams || []).filter(c => c && c.ch);
+async function ccLoad() { if (CC) return CC; try { CC = JSON.parse(await kvGet('cctv') || 'null'); } catch (e) { CC = null; } return CC; }
+async function shrink(u8, w, q) {
+  const bm = await createImageBitmap(new Blob([u8], { type: 'image/jpeg' })); const s = Math.min(1, w / bm.width);
+  const c = document.createElement('canvas'); c.width = Math.round(bm.width * s); c.height = Math.round(bm.height * s);
+  c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); bm.close && bm.close();
+  return new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', q))).arrayBuffer());
+}
+async function camSnap(ch, w, q, test) { const r = await API.cctvSnap(ch, test); if (r.error) throw new Error(r.error); return shrink(r.jpg, w, q); }
+function iceDone(pc) { return new Promise(res => { if (pc.iceGatheringState === 'complete') return res(); pc.addEventListener('icegatheringstatechange', () => pc.iceGatheringState === 'complete' && res()); setTimeout(res, 4000); }); }
+async function sigPut(id, data, kind = 'sig') { await sb('/rest/v1/records?on_conflict=owner_id,kind,id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: [{ owner_id: CLOUD.uid, kind, id, data: await enc(data) }] }); }
+async function sigGet(kind, id) { const rows = await sb(`/rest/v1/records?kind=eq.${kind}${id ? '&id=eq.' + encodeURIComponent(id) : ''}&select=id,data`); const out = {}; for (const r of rows || []) { try { out[r.id] = await dec(r.data); } catch (e) { } } return out; }
+function camPaint(ch, u8) {
+  const img = document.querySelector(`[data-camimg="${ch}"]`); if (!img) return;
+  const url = URL.createObjectURL(new Blob([u8], { type: 'image/jpeg' })); const old = camShown[ch]; camShown[ch] = url; img.src = url; if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
+  const t = document.querySelector(`[data-camt="${ch}"]`); if (t) t.textContent = tstr(new Date()) + ':' + String(new Date().getSeconds()).padStart(2, '0');
+  img.closest('.camtile')?.classList.remove('wait');
+}
+function camStatus(txt, cls) { const e = $('#camst'); if (e) { e.className = 'tag ' + (cls || ''); e.innerHTML = txt; } }
+
+// ---- shop side: answer a request from home ----
+function camShopStart() {
+  clearInterval(camShopT); camShopT = null;
+  if (HOME || !API || !API.cctvSnap || !CLOUD || CLOUD.mode !== 'shop' || !S.settings.cctvOn) return;
+  camShopT = setInterval(camShopPoll, 5000);
+}
+async function camShopPoll() {
+  if (camShopPoll.busy || !navigator.onLine) return; camShopPoll.busy = true;
+  try {
+    const sg = await sigGet('sig'); const o = sg.offer, pr = sg['photo-req'];
+    if (o && o.sid && o.sid !== camLastSid && Math.abs(Date.now() - o.at) < CAM_SIG_MAX) { camLastSid = o.sid; await camAnswer(o); }
+    if (pr && Math.abs(Date.now() - pr.at) < 60e3 && Date.now() - camStillAt > 9000) {
+      camStillAt = Date.now();
+      for (const ch of (pr.chs || []).slice(0, 8)) { try { const j = await camSnap(ch, 480, 0.5); await sigPut('ch' + ch, { at: Date.now(), img: b64(j) }, 'cam'); } catch (e) { await sigPut('ch' + ch, { at: Date.now(), err: e.message }, 'cam'); } }
+    }
+  } catch (e) { } finally { camShopPoll.busy = false; }
+}
+async function camAnswer(o) {
+  try { camAns && camAns.close(); } catch (e) { }
+  const pc = new RTCPeerConnection({ iceServers: ICE }); camAns = pc;
+  pc.ondatachannel = e => camServe(e.channel, pc);
+  await pc.setRemoteDescription(o.sdp); await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc);
+  await sigPut('answer', { sid: o.sid, sdp: pc.localDescription.toJSON(), at: Date.now() });
+  setTimeout(() => { if (pc.connectionState !== 'connected') try { pc.close(); } catch (e) { } }, 40e3);
+}
+function camServe(dc, pc) {
+  dc.binaryType = 'arraybuffer'; let want = { chs: [], w: 640, fps: 3 }; const start = Date.now();
+  dc.onmessage = e => { try { const m = JSON.parse(e.data); if (m.chs) want = { chs: m.chs.map(Number).filter(x => x > 0).slice(0, 16), w: Math.min(1280, +m.w || 640), fps: Math.min(6, Math.max(1, +m.fps || 3)) }; } catch (x) { } };
+  dc.onopen = async () => {
+    log('CCTV watched from home'); save();
+    while (dc.readyState === 'open') {
+      if (Date.now() - start > CAM_SESSION) { dc.send(JSON.stringify({ end: 'The live view stops after 30 minutes to save internet. Press "Watch again".' })); await sleep(500); break; }
+      const t0 = Date.now();
+      for (const ch of want.chs) {
+        if (dc.readyState !== 'open') break;
+        if (dc.bufferedAmount > 1e6) continue;
+        try { const j = await camSnap(ch, want.w, want.w > 700 ? 0.7 : 0.6); const m = new Uint8Array(j.length + 1); m[0] = ch; m.set(j, 1); dc.send(m); }
+        catch (e) { try { dc.send(JSON.stringify({ ch, err: e.message })); } catch (x) { } await sleep(800); }
+      }
+      await sleep(Math.max(60, 1000 / want.fps - (Date.now() - t0)));
+    }
+    try { pc.close(); } catch (e) { }
+  };
+}
+
+// ---- home side ----
+function camStop() { camSid = ''; clearTimeout(camHomeT); camHomeT = null; try { camPc && camPc.close(); } catch (e) { } camPc = null; if (camLoop) { camLoop.stop = true; camLoop = null; } }
+async function camConnect() {
+  camStop(); const sid = newId('C'); camSid = sid; const alive = () => camSid === sid && view === 'cctv';
+  camStatus('Connecting to the shop…', 'warn');
+  try {
+    const pc = new RTCPeerConnection({ iceServers: ICE }); camPc = pc;
+    const dc = pc.createDataChannel('cam'); dc.binaryType = 'arraybuffer';
+    dc.onopen = () => { camStatus(`<span class="dot"></span>Live from the shop`, 'ok'); dc.send(JSON.stringify(camWant)); };
+    dc.onmessage = e => {
+      if (typeof e.data === 'string') { try { const m = JSON.parse(e.data); if (m.end) { camStatus(esc(m.end), 'warn'); camStop(); $('#camgo') && ($('#camgo').style.display = ''); } if (m.err) { const t = document.querySelector(`[data-camt="${m.ch}"]`); if (t) t.textContent = m.err; } } catch (x) { } return; }
+      const u = new Uint8Array(e.data); camPaint(u[0], u.subarray(1));
+    };
+    camWant.send = () => { if (dc.readyState === 'open') dc.send(JSON.stringify(camWant)); };
+    await pc.setLocalDescription(await pc.createOffer()); await iceDone(pc); if (!alive()) return;
+    await sigPut('offer', { sid, sdp: pc.localDescription.toJSON(), at: Date.now() });
+    let got = false;
+    for (let i = 0; i < 30 && alive() && !got; i++) { await sleep(1000); const a = (await sigGet('sig', 'answer')).answer; if (a && a.sid === sid) { await pc.setRemoteDescription(a.sdp); got = true; } }
+    if (!alive()) return;
+    if (!got) return camStills('The shop laptop did not answer. Is it on and online? Showing the last pictures instead.');
+    for (let i = 0; i < 15 && alive() && dc.readyState !== 'open'; i++) await sleep(1000);
+    if (alive() && dc.readyState !== 'open') { try { pc.close(); } catch (e) { } camStills('A direct link was not possible on this internet. Showing a fresh picture every 10 seconds.'); }
+  } catch (e) { if (alive()) camStills(friendly(e)); }
+}
+async function camStills(why) {
+  try { camPc && camPc.close(); } catch (e) { } camPc = null;
+  const sid = camSid || newId('P'); camSid = sid; const alive = () => camSid === sid && view === 'cctv';
+  camStatus(esc(why), 'warn');
+  let reqAt = 0;
+  while (alive()) {
+    try {
+      if (Date.now() - reqAt > 40e3) { reqAt = Date.now(); await sigPut('photo-req', { at: Date.now(), chs: camWant.chs }); }
+      const got = await sigGet('cam');
+      for (const ch of camWant.chs) { const g = got['ch' + ch]; if (!g) continue; if (g.img) camPaint(ch, unb64(g.img)); const t = document.querySelector(`[data-camt="${ch}"]`); if (t) t.textContent = g.err ? g.err : 'Picture from ' + ago(g.at); }
+    } catch (e) { }
+    await sleep(8000);
+  }
+}
+
+// ---- shop side, at the shop: test the recorder on the shop network ----
+async function camLocal(test) {
+  if (camLoop) camLoop.stop = true; const me = camLoop = { stop: false };
+  while (!me.stop && view === 'cctv') {
+    for (const ch of camWant.chs) { if (me.stop) break; try { camPaint(ch, await camSnap(ch, camWant.w, 0.7, test)); } catch (e) { const t = document.querySelector(`[data-camt="${ch}"]`); if (t) t.textContent = e.message; } }
+    await sleep(300);
+  }
+}
+
+function camGrid(cams) {
+  return `<div class="camgrid ${cams.length === 1 ? 'one' : ''}">${cams.map(c => `<div class="camtile wait" data-camch="${c.ch}"><img data-camimg="${c.ch}" alt=""><div class="camcap"><b>${esc(c.name || 'Camera ' + c.ch)}</b><span data-camt="${c.ch}">waiting…</span></div></div>`).join('')}</div>`;
+}
+function camBind(cams, again) {
+  $$('[data-camch]').forEach(t => t.onclick = () => {
+    const ch = +t.dataset.camch, one = camWant.chs.length === 1;
+    const list = one ? cams : cams.filter(c => c.ch === ch);
+    camWant.chs = list.map(c => c.ch); camWant.w = list.length === 1 ? 1280 : 640; camWant.fps = list.length === 1 ? 4 : Math.max(1, Math.round(8 / list.length));
+    $('#camwrap').innerHTML = camGrid(list); camBind(cams, again); camWant.send && camWant.send();
+    $('#camhint').textContent = list.length === 1 ? 'Click the picture to see all cameras again.' : 'Click a camera to see it big.';
+    again && again();
+  });
+}
+
+V.cctv = () => {
+  camStop(); const cams = camList();
+  camWant = { chs: cams.map(c => c.ch), w: 640, fps: Math.max(1, Math.round(8 / Math.max(1, cams.length))) };
+  if (HOME) {
+    if (!cams.length || !S.settings.cctvOn) { $('#page').innerHTML = `<div class="card camempty">${ic('camera', 40)}<h2>CCTV is not set up yet</h2><p class="mut">On the shop laptop, open <b>CCTV live</b>, type the recorder details the vendor gives you and switch on "Watch from home". Then come back here.</p></div>`; return; }
+    $('#page').innerHTML = `<div class="row" style="margin-bottom:14px"><span class="tag" id="camst">Connecting…</span><span class="sp"></span><span class="mut sm" id="camhint">Click a camera to see it big.</span><button class="btn" id="camgo" style="display:none">${ic('camera')} Watch again</button></div><div id="camwrap">${camGrid(cams)}</div>
+     <p class="mut sm" style="margin-top:12px">The pictures come straight from the shop laptop to this laptop, locked, a few times a second. Nothing is stored online. The shop laptop must be on, with internet.</p>`;
+    camBind(cams); $('#camgo').onclick = () => { $('#camgo').style.display = 'none'; camConnect(); };
+    camConnect(); return;
+  }
+  // shop laptop
+  ccLoad().then(cfg => {
+    cfg = cfg || { brand: 'cpplus', ip: '', port: 80, user: '', pass: '' };
+    const n = Math.max(1, cams.length || 4);
+    $('#page').innerHTML = `<div class="grid2 camset"><div class="card"><h2>${ic('camera', 20)} Your CCTV recorder</h2><p class="mut sm">Ask the CCTV vendor for these details. Use a <b>view-only</b> user for this, not the admin login. The password stays locked on this laptop only.</p>
+      <div class="form" style="grid-template-columns:1fr 1fr;margin-top:10px">
+       <label class="f">Recorder make<select class="in" id="ccb">${[['cpplus', 'CP Plus (or Dahua)'], ['hik', 'Hikvision'], ['auto', 'Not sure']].map(([v, l]) => `<option value="${v}" ${cfg.brand === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+       <label class="f">How many cameras<input class="in" id="ccn" type="number" min="1" max="16" value="${n}"></label>
+       <label class="f">Recorder IP address<input class="in" id="cci" value="${esc(cfg.ip)}" placeholder="192.168.1.108"></label>
+       <label class="f">Port<input class="in" id="ccp" type="number" value="${esc(cfg.port || 80)}"></label>
+       <label class="f">User name (view only)<input class="in" id="ccu" value="${esc(cfg.user)}" autocomplete="off"></label>
+       <label class="f">Password<input class="in" id="ccw" type="password" value="${esc(cfg.pass)}" autocomplete="new-password"></label></div>
+      <div id="ccnames" class="form" style="grid-template-columns:1fr 1fr;margin-top:6px"></div>
+      <label class="chk" style="margin-top:8px"><input type="checkbox" id="cch" ${S.settings.cctvOn ? 'checked' : ''}> Watch from home (my home laptop can see these cameras)</label>
+      <div class="row" style="margin-top:12px"><button class="btn" id="cct">${ic('camera')} Test cameras</button><span class="sp"></span><button class="btn pri" id="ccs">${ic('check')} Save</button></div><p class="mut sm" id="ccm"></p></div>
+      <div class="card"><h2>What to tell the vendor</h2><ul class="steps"><li>Give the recorder a <b>fixed IP address</b> on the shop Wi-Fi or router.</li><li>Switch on <b>HTTP snapshot</b> (and RTSP / ONVIF).</li><li>Make a <b>view-only user</b> with a strong password.</li><li>Switch <b>off</b> UPnP and port forwarding. They are not needed.</li></ul>
+      <p class="mut sm">This laptop must be on the same network as the recorder. At home you then open <b>CCTV live</b> and watch. No extra app, no monthly fee.</p></div></div>
+      <div class="row" style="margin:16px 0 10px"><h2 style="margin:0">Cameras on this laptop</h2><span class="sp"></span><span class="mut sm" id="camhint">Click a camera to see it big.</span></div><div id="camwrap"></div>`;
+    const names = () => { const k = Math.max(1, Math.min(16, +$('#ccn').value || 1)); const old = camList(); $('#ccnames').innerHTML = Array.from({ length: k }, (_, i) => `<label class="f">Camera ${i + 1} name<input class="in" data-ccn="${i + 1}" value="${esc(old.find(c => c.ch === i + 1)?.name || ['Counter', 'Entrance', 'Shop floor', 'Store room'][i] || 'Camera ' + (i + 1))}"></label>`).join(''); };
+    names(); $('#ccn').oninput = names;
+    const read = () => ({ brand: $('#ccb').value, ip: $('#cci').value.trim(), port: +$('#ccp').value || 80, user: $('#ccu').value.trim(), pass: $('#ccw').value });
+    const camsNow = () => $$('[data-ccn]').map(i => ({ ch: +i.dataset.ccn, name: i.value.trim() || 'Camera ' + i.dataset.ccn }));
+    const show = (list, test) => { camWant.chs = list.map(c => c.ch); camWant.w = list.length === 1 ? 1280 : 640; $('#camwrap').innerHTML = camGrid(list); camBind(list, () => camLocal(test)); camLocal(test); };
+    $('#cct').onclick = () => { const c = read(); if (!c.ip) return $('#ccm').textContent = 'Type the recorder IP address first'; if (!API) return $('#ccm').textContent = 'This works in the installed software on the shop laptop.'; $('#ccm').textContent = 'Asking the recorder for pictures…'; show(camsNow(), c); };
+    $('#ccs').onclick = async () => {
+      const c = read(); if (c.ip && !/^(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|127\.0\.0\.1|localhost)$/.test(c.ip)) return $('#ccm').textContent = 'Use the recorder address inside the shop, like 192.168.1.108';
+      CC = c; await kvSet('cctv', JSON.stringify(c));
+      S.settings.cctvCams = camsNow(); S.settings.cctvOn = $('#cch').checked; log('CCTV settings saved' + (S.settings.cctvOn ? ', watch from home on' : '')); save(); camShopStart();
+      $('#ccm').textContent = S.settings.cctvOn && !(CLOUD && CLOUD.mode === 'shop') ? 'Saved. Connect this laptop online (Online and home page) so home can watch.' : 'Saved';
+      show(camsNow());
+    };
+    if (cfg.ip && API) show(camList().length ? camList() : camsNow());
+  });
+};
+
 // ----- expenses -----
 V.expenses = () => {
   const heads = ['Shop rent', 'Salary', 'Electricity', 'Transport and loading', 'Tea and snacks', 'Internet and phone', 'Repairs', 'Other'];
@@ -1754,6 +1934,7 @@ async function cloudSync(force) {
       ch.forEach(x => delete sent[kind + '|' + x]); cloudSt.pending -= ch.length;
     }
     await cloudCommands();
+    if (!camShopT) camShopStart();
     cloudSt.last = Date.now(); cloudSt.err = ''; S.syncedAt = new Date().toISOString(); cloudSt.pending = 0;
     if (up.length || del.length) await flush();
   } catch (e) { cloudSt.err = friendly(e); }
@@ -1970,14 +2151,14 @@ async function homePull(full) {
     const since = !full && homePulled ? new Date(homePulled - 120000).toISOString() : '';
     const fresh = full || !homePulled, rec = fresh ? {} : HREC;
     for (let off = 0; ; off += 1000) {
-      const rows = await sb(`/rest/v1/records?select=kind,id,data,updated_at${since ? '&updated_at=gt.' + encodeURIComponent(since) : ''}&order=kind.asc,id.asc&limit=1000&offset=${off}`);
+      const rows = await sb(`/rest/v1/records?select=kind,id,data,updated_at&kind=not.in.(sig,cam)${since ? '&updated_at=gt.' + encodeURIComponent(since) : ''}&order=kind.asc,id.asc&limit=1000&offset=${off}`);
       for (const r of rows) rec[r.kind + '|' + r.id] = r.kind === 'crypto' ? r.data : await dec(r.data); if (rows.length < 1000) break;
     }
     HREC = rec; if (fresh) { CLOUD.fullAt = Date.now(); cloudSave(); }
     homePulled = Date.now(); cloudSt.err = '';
     const prev = S && Object.keys(S.summaries || {}).length; S = homeBuild(); user = user || { name: S.settings.ownerName || 'Owner', role: 'owner' };
     kvSet('home-cache', JSON.stringify({ at: homePulled, rec: HREC }));
-    if (!$('#pop').innerHTML) render(); else drawCloud();
+    if (!$('#pop').innerHTML && view !== 'cctv') render(); else drawCloud();
     const s = S.summaries[today()];
     if (s && s.made > today() + 'T16:00' && localStorage.getItem('sushree-notified') !== today() && typeof Notification !== 'undefined' && Notification.permission !== 'denied') { localStorage.setItem('sushree-notified', today()); try { new Notification(S.settings.shop + ': today’s summary', { body: `Sales ${inr(s.sales)} from ${s.bills} bills${s.close ? ', cash ' + (s.close.diff === 0 ? 'matched' : (s.close.diff < 0 ? 'short ' : 'extra ') + inr(Math.abs(s.close.diff))) : ''}` }); } catch (e) { } }
   } catch (e) { cloudSt.err = friendly(e); drawCloud(); if (!S) { S = blank(); S.settings.ownerPin = 'home'; user = { name: 'Owner', role: 'owner' }; view = 'online'; render(); } }
@@ -1998,6 +2179,7 @@ async function cloudStart() {
     return true;
   }
   setInterval(() => { summaryTick(); if (cloudOn()) cloudSync(); }, 120000);
+  camShopStart();
   addEventListener('online', () => cloudSoon(1000));
   if (cloudOn()) cloudSoon(3000);
   return false;
@@ -2006,7 +2188,7 @@ async function cloudStart() {
 // ---------- start ----------
 (async () => {
   try { if (API) APPVER = (await API.info()).version; } catch (e) { }
-  if (await cloudStart()) { window.__shop = { get S() { return S; }, render, get HOME() { return HOME; }, cloudSt }; if (S) render(); else $('#app').innerHTML = '<div class="empty" style="padding:80px">Loading your shop…</div>'; return; }
+  if (await cloudStart()) { window.__shop = { get S() { return S; }, render, get HOME() { return HOME; }, cloudSt, camStills }; if (S) render(); else $('#app').innerHTML = '<div class="empty" style="padding:80px">Loading your shop…</div>'; return; }
   let text = null, st0 = null;
   try { if (API) { st0 = await API.load(); text = st0 && st0.text; } else text = localStorage.getItem('sushree-shop'); } catch (e) { }
   if (st0 && st0.needRecovery) return recoveryScreen();
@@ -2016,7 +2198,7 @@ async function cloudStart() {
   for (const k of ['expenses', 'closings', 'adjustments', 'cart', 'vouchers']) S[k] = S[k] || [];
   if (S.settings.website === undefined) Object.assign(S.settings, { website: 'sushree.org', instagram: '', facebook: '', whatsapp: '', email: '' });
   if (!S.settings.cats) { S.settings.cats = DEFAULT_CATS.map(c => ({ ...c })); for (const i of S.items) if (!S.settings.cats.some(c => c.name === i.cat)) S.settings.cats.push({ name: i.cat, hsn: i.hsn, gst: i.gst, icon: 'box', bg: '#eeeeea', fg: '#555b63' }); }
-  window.__shop = { get S() { return S; }, render, embed, packEmb, matchItems, cloudSync, cloudSt, makeSummary, afterDayClose, accounts, postings, mkBill, saveVoucher }; // used by the automatic tests
+  window.__shop = { get S() { return S; }, render, embed, packEmb, matchItems, cloudSync, cloudSt, makeSummary, afterDayClose, accounts, postings, mkBill, saveVoucher, camStills }; // used by the automatic tests
   render();
 })();
 }

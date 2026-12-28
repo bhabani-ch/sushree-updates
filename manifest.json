@@ -1,10 +1,14 @@
 {
- "version": "2.2.1",
- "notes": "UPI payments ready to switch on later: exact-amount QR at billing, payment number, UPI list for matching.",
+ "version": "2.3.0",
+ "notes": "CCTV live: watch your shop cameras from home inside the software (CP Plus or Hikvision). No extra app, no monthly fee.",
  "files": {
+  "cctv.js": {
+   "sha": "9bdca312128e1a68fd79a0fe4f005fde4c2c83f22d06976e01078c9861d5088d",
+   "size": 3738
+  },
   "core.js": {
-   "sha": "0211720b90bc15e2095d3c8bd2c243485a9909dee002b446a43e90d5755b9dfe",
-   "size": 16144
+   "sha": "36c5274f01be34d6765d422b64e5213f656957a93dc2dc703a67fd451490362c",
+   "size": 16674
   },
   "icon.png": {
    "sha": "ca88d589638be7226cc968b19db8e924ee203cffb5b80b77e9375539636cb005",
@@ -287,24 +291,24 @@
    "size": 1212
   },
   "package.json": {
-   "sha": "376e1c1b4877f1794272c11cd2d4b88fb2b0378d1ae616f35332813d40e87855",
+   "sha": "2b461bdccb288ca941c2d80fc1a76ab6042bf4f0a9dfc5c1f84d23f13accc6ea",
    "size": 287
   },
   "preload.js": {
-   "sha": "c092078288890c0fff3111068925bfdb538a2a9b26e4f03b95cb963d906c3452",
-   "size": 1972
+   "sha": "14f6e6b00510235505da8a6f27a9434dc3bc6c2fd338853301c644e6b5c602c0",
+   "size": 2041
   },
   "ui/app.js": {
-   "sha": "c3b999a18c1942c63b8336cbe95dd91a8dd21b461a67330f4a9c761fc751c0af",
-   "size": 264245
+   "sha": "3562e8245a257cc15a5930019e1709775cda7d13a2ba21bf56d4af1db5671454",
+   "size": 280442
   },
   "ui/index.html": {
    "sha": "5dfc82ed70c149e2c99dd9226e60bddf5599be526b2f584d245476e4b71ec1e6",
    "size": 863
   },
   "ui/styles.css": {
-   "sha": "0ba35a2bbdebb8b800ad49a7e2d721e2986b579e725751645b373c1161b61786",
-   "size": 23954
+   "sha": "e7c9edd9697c4f4c8119a1b5548b2d390b539a25be5c775d18d1a686009ea376",
+   "size": 25075
   },
   "vault.js": {
    "sha": "4d3e817310f13750686142e4cdf8aaaf26a1c831f88eaf7c4c41e3f02879870c",
